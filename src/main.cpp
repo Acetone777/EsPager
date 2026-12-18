@@ -119,8 +119,8 @@ static bool warpUp = false, vpnUp = false;
 static float warpRx = 0, warpTx = 0, vpnRx = 0, vpnTx = 0;
 static char warpIp[16] = "", vpnIp[16] = "";
 static char warpIf[16] = "", vpnIf[16] = "";
-static char loadStr[24] = "", uptimeStr[16] = "", wanIp[16] = "";
-static int memTotal = 0, memFree = 0;
+static char uptimeStr[16] = "", wanIp[16] = "";
+static int cpuPct = 0, memPct = 0;
 static bool ok = false;
 static volatile bool dataDirty = false;
 
@@ -241,11 +241,11 @@ static void drawMain() {
     lcd.println(" MB/s");
   }
 
-  if (cfgShowCpu && strlen(loadStr) > 0) {
-    lcd.print("Load "); lcd.println(loadStr);
+  if (cfgShowCpu) {
+    lcd.print("CPU "); lcd.print(cpuPct); lcd.println("%");
   }
-  if (cfgShowMem && memTotal > 0) {
-    lcd.print("Mem "); lcd.print(memFree); lcd.print("/"); lcd.println(memTotal);
+  if (cfgShowMem) {
+    lcd.print("Mem "); lcd.print(memPct); lcd.println("%");
   }
   if (cfgShowWan && strlen(wanIp) > 0) {
     lcd.print("WAN "); lcd.println(wanIp);
@@ -284,8 +284,8 @@ static void drawDetail() {
   lines[n++] = String("VPN ") + (vpnUp ? "UP" : "DN") + " " + String(vpnIf);
   lines[n++] = String(" ") + vpnIp;
   lines[n++] = String(" R") + String(vpnRx, 2) + " T" + String(vpnTx, 2) + " MB/s";
-  lines[n++] = String("Load ") + (strlen(loadStr)>0 ? loadStr : "n/a");
-  lines[n++] = String("Mem ") + (memTotal>0 ? (String(memFree)+"/"+String(memTotal)) : "n/a");
+  lines[n++] = String("CPU ") + String(cpuPct) + "%";
+  lines[n++] = String("Mem ") + String(memPct) + "%";
   lines[n++] = String("WAN ") + (strlen(wanIp)>0 ? wanIp : "n/a");
   lines[n++] = String("Up ") + (strlen(uptimeStr)>0 ? uptimeStr : "n/a");
   lines[n++] = "OK=back";
@@ -376,10 +376,8 @@ static void fetchStatus(bool redraw) {
       strncpy(warpIf, wif, sizeof(warpIf) - 1); warpIf[sizeof(warpIf)-1] = 0;
       const char* vif = doc["vpn_if"] | "";
       strncpy(vpnIf, vif, sizeof(vpnIf) - 1); vpnIf[sizeof(vpnIf)-1] = 0;
-      const char* ls = doc["load"] | "";
-      strncpy(loadStr, ls, sizeof(loadStr)-1); loadStr[sizeof(loadStr)-1]=0;
-      memTotal = doc["mem_total"] | 0;
-      memFree = doc["mem_free"] | 0;
+      cpuPct = doc["cpu_pct"] | 0;
+      memPct = doc["mem_pct"] | 0;
       const char* us = doc["uptime"] | "";
       strncpy(uptimeStr, us, sizeof(uptimeStr)-1); uptimeStr[sizeof(uptimeStr)-1]=0;
       const char* wip2 = doc["wan_ip"] | "";
