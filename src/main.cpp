@@ -266,21 +266,20 @@ static void drawDetail() {
   String lines[24];
   int n = 0;
   lines[n++] = "Details";
-  if (cfgShowTs) lines[n++] = "TS " + String(tsOnline) + "/" + String(tsTotal);
-  if (cfgShowSteer) lines[n++] = "Steer " + String(steerStopped ? "OFF" : "ON") + " W" + String(steerWarn) + " F" + String(steerFail);
-  if (cfgShowClients) lines[n++] = "Clients " + String(clients);
-  if (cfgShowWarp) {
-    lines[n++] = String("Warp ") + (warpUp ? "UP" : "DN");
-    lines[n++] = String(" ") + warpIp;
-    lines[n++] = String(" R") + String(warpRx, 2) + " MB/s";
-    lines[n++] = String(" T") + String(warpTx, 2) + " MB/s";
-  }
-  if (cfgShowVpn) {
-    lines[n++] = String("VPN ") + (vpnUp ? "UP" : "DN");
-    lines[n++] = String(" ") + vpnIp;
-    lines[n++] = String(" R") + String(vpnRx, 2) + " MB/s";
-    lines[n++] = String(" T") + String(vpnTx, 2) + " MB/s";
-  }
+  // Details always shows all info, even items hidden on main screen
+  lines[n++] = "TS " + String(tsOnline) + "/" + String(tsTotal);
+  lines[n++] = "Steer " + String(steerStopped ? "OFF" : "ON") + " W" + String(steerWarn) + " F" + String(steerFail);
+  lines[n++] = "Clients " + String(clients);
+  lines[n++] = String("Warp ") + (warpUp ? "UP" : "DN") + " " + String(warpIf);
+  lines[n++] = String(" ") + warpIp;
+  lines[n++] = String(" R") + String(warpRx, 2) + " T" + String(warpTx, 2) + " MB/s";
+  lines[n++] = String("VPN ") + (vpnUp ? "UP" : "DN") + " " + String(vpnIf);
+  lines[n++] = String(" ") + vpnIp;
+  lines[n++] = String(" R") + String(vpnRx, 2) + " T" + String(vpnTx, 2) + " MB/s";
+  if (strlen(loadStr) > 0) lines[n++] = String("Load ") + loadStr;
+  if (memTotal > 0) lines[n++] = String("Mem ") + String(memFree) + "/" + String(memTotal);
+  if (strlen(wanIp) > 0) lines[n++] = String("WAN ") + wanIp;
+  if (strlen(uptimeStr) > 0) lines[n++] = String("Up ") + uptimeStr;
   lines[n++] = "OK=back";
 
   int maxScroll = n - 8;
