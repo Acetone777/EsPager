@@ -23,15 +23,20 @@ PCF8814 lcd(PIN_SCE, PIN_SCLK, PIN_SDIN, PIN_RST);
 static char cfgSsid[64] = "";
 static char cfgPass[64] = "";
 static char cfgRouter[64] = "192.168.1.1";
-static char cfgWarpIf[32] = "zmwarp";
-static char cfgVpnIf[32] = "zm_vpn2";
+static char cfgWarpIf[32] = "";
+static char cfgVpnIf[32] = "";
 static bool cfgShowTs = true;
 static bool cfgShowSteer = true;
 static bool cfgShowClients = true;
 static bool cfgShowWarp = true;
 static bool cfgShowVpn = true;
+static bool cfgShowCpu = true;
+static bool cfgShowMem = true;
+static bool cfgShowUptime = false;
+static bool cfgShowWan = true;
 static int  cfgRefresh = 5;
 static bool apMode = false;
+static String scanList = "";
 
 static Preferences prefs;
 
@@ -43,15 +48,19 @@ static bool loadConfig() {
   strncpy(cfgPass, p.c_str(), sizeof(cfgPass)-1); cfgPass[sizeof(cfgPass)-1]=0;
   String r = prefs.getString("router", "192.168.1.1");
   strncpy(cfgRouter, r.c_str(), sizeof(cfgRouter)-1); cfgRouter[sizeof(cfgRouter)-1]=0;
-  String w = prefs.getString("warpif", "zmwarp");
+  String w = prefs.getString("warpif", "");
   strncpy(cfgWarpIf, w.c_str(), sizeof(cfgWarpIf)-1); cfgWarpIf[sizeof(cfgWarpIf)-1]=0;
-  String v = prefs.getString("vpnif", "zm_vpn2");
+  String v = prefs.getString("vpnif", "");
   strncpy(cfgVpnIf, v.c_str(), sizeof(cfgVpnIf)-1); cfgVpnIf[sizeof(cfgVpnIf)-1]=0;
   cfgShowTs = prefs.getBool("showts", true);
   cfgShowSteer = prefs.getBool("showsteer", true);
   cfgShowClients = prefs.getBool("showcli", true);
   cfgShowWarp = prefs.getBool("showwarp", true);
   cfgShowVpn = prefs.getBool("showvpn", true);
+  cfgShowCpu = prefs.getBool("showcpu", true);
+  cfgShowMem = prefs.getBool("showmem", true);
+  cfgShowUptime = prefs.getBool("showup", false);
+  cfgShowWan = prefs.getBool("showwan", true);
   cfgRefresh = prefs.getInt("refresh", 5);
   if (cfgRefresh < 3) cfgRefresh = 3;
   prefs.end();
@@ -70,6 +79,10 @@ static void saveConfig() {
   prefs.putBool("showcli", cfgShowClients);
   prefs.putBool("showwarp", cfgShowWarp);
   prefs.putBool("showvpn", cfgShowVpn);
+  prefs.putBool("showcpu", cfgShowCpu);
+  prefs.putBool("showmem", cfgShowMem);
+  prefs.putBool("showup", cfgShowUptime);
+  prefs.putBool("showwan", cfgShowWan);
   prefs.putInt("refresh", cfgRefresh);
   prefs.end();
 }
@@ -81,7 +94,12 @@ static void clearConfig() {
 }
 
 static String statusUrl() {
-  String u = String("http://") + cfgRouter + "/cgi-bin/status.sh?wif=" + String(cfgWarpIf) + "&vif=" + String(cfgVpnIf);
+  String u = String("http://") + cfgRouter + "/cgi-bin/status.sh";
+  if (strlen(cfgWarpIf) > 0 || strlen(cfgVpnIf) > 0) {
+    u += "?";
+    if (strlen(cfgWarpIf) > 0) u += "wif=" + String(cfgWarpIf);
+    if (strlen(cfgVpnIf) > 0) { if (strlen(cfgWarpIf)>0) u += "&"; u += "vif=" + String(cfgVpnIf); }
+  }
   return u;
 }
 static String actionUrl() { return String("http://") + cfgRouter + "/cgi-bin/action.sh"; }
@@ -92,6 +110,9 @@ static bool steerStopped = false;
 static bool warpUp = false, vpnUp = false;
 static float warpRx = 0, warpTx = 0, vpnRx = 0, vpnTx = 0;
 static char warpIp[16] = "", vpnIp[16] = "";
+static char warpIf[16] = "", vpnIf[16] = "";
+static char loadStr[24] = "", uptimeStr[16] = "", wanIp[16] = "";
+static int memTotal = 0, memFree = 0;
 static bool ok = false;
 static volatile bool dataDirty = false;
 
@@ -212,6 +233,19 @@ static void drawMain() {
     lcd.println(" MB/s");
   }
 
+  if (cfgShowCpu && strlen(loadStr) > 0) {
+    lcd.print("Load "); lcd.println(loadStr);
+  }
+  if (cfgShowMem && memTotal > 0) {
+    lcd.print("Mem "); lcd.print(memFree); lcd.print("/"); lcd.println(memTotal);
+  }
+  if (cfgShowWan && strlen(wanIp) > 0) {
+    lcd.print("WAN "); lcd.println(wanIp);
+  }
+  if (cfgShowUptime && strlen(uptimeStr) > 0) {
+    lcd.print("Up "); lcd.println(uptimeStr);
+  }
+
   lcd.display();
 }
 
@@ -327,8 +361,20 @@ static void fetchStatus(bool redraw) {
       vpnTx = doc["vpn_tx"] | 0.0f;
       const char* wip = doc["warp_ip"] | "";
       strncpy(warpIp, wip, sizeof(warpIp) - 1); warpIp[sizeof(warpIp)-1] = 0;
-      const char* vip = doc["vpn_ip"] | "";
-      strncpy(vpnIp, vip, sizeof(vpnIp) - 1); vpnIp[sizeof(vpnIp)-1] = 0;
+            const char* vip = doc["vpn_ip"] | "";
+      strncpy(vpnIp, vip, sizeof(vpnIp) - 1); vpnIp[sizeof(vpnIp) - 1] = 0;
+      const char* wif = doc["warp_if"] | "";
+      strncpy(warpIf, wif, sizeof(warpIf) - 1); warpIf[sizeof(warpIf)-1] = 0;
+      const char* vif = doc["vpn_if"] | "";
+      strncpy(vpnIf, vif, sizeof(vpnIf) - 1); vpnIf[sizeof(vpnIf)-1] = 0;
+      const char* ls = doc["load"] | "";
+      strncpy(loadStr, ls, sizeof(loadStr)-1); loadStr[sizeof(loadStr)-1]=0;
+      memTotal = doc["mem_total"] | 0;
+      memFree = doc["mem_free"] | 0;
+      const char* us = doc["uptime"] | "";
+      strncpy(uptimeStr, us, sizeof(uptimeStr)-1); uptimeStr[sizeof(uptimeStr)-1]=0;
+      const char* wip2 = doc["wan_ip"] | "";
+      strncpy(wanIp, wip2, sizeof(wanIp)-1); wanIp[sizeof(wanIp)-1]=0;
       ok = true;
     } else {
       ok = false;
@@ -403,6 +449,32 @@ static String htmlEscape(const String& s) {
 
 static String chk(bool v) { return v ? "checked" : ""; }
 
+static String scanOptions() {
+  String opts = "";
+  int start = 0;
+  for (int i = 0; i <= (int)scanList.length(); i++) {
+    if (i == (int)scanList.length() || scanList.charAt(i) == ',') {
+      String ssid = scanList.substring(start, i);
+      if (ssid.length() > 0) {
+        opts += "<option value='" + htmlEscape(ssid) + "'>" + htmlEscape(ssid) + "</option>";
+      }
+      start = i + 1;
+    }
+  }
+  return opts;
+}
+
+static void handleScan() {
+  int n = WiFi.scanNetworks();
+  scanList = "";
+  for (int i = 0; i < n; i++) {
+    if (i > 0) scanList += ",";
+    scanList += WiFi.SSID(i);
+  }
+  server.sendHeader("Location", "/");
+  server.send(303);
+}
+
 static void handleRoot() {
   String ip = apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
   String page = "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -414,8 +486,13 @@ static void handleRoot() {
     "<label>Wi-Fi SSID</label><input name='ssid' value='" + htmlEscape(cfgSsid) + "' required>"
     "<label>Password</label><input name='pass' type='password' value='" + htmlEscape(cfgPass) + "'>"
     "<label>Router IP</label><input name='router' value='" + htmlEscape(cfgRouter) + "' required>"
-    "<label>Warp interface</label><input name='warpif' value='" + htmlEscape(cfgWarpIf) + "'>"
-    "<label>VPN interface</label><input name='vpnif' value='" + htmlEscape(cfgVpnIf) + "'>"
+    "<p><a href='/scan'>Scan Wi-Fi networks</a></p>"
+    "<label>Wi-Fi network</label><select name='ssid_select' onchange=\"document.getElementsByName('ssid')[0].value=this.value\">"
+    "<option value=''>-- choose scanned --</option>" + scanOptions() +
+    "</select>"
+    "<label>Warp interface (empty = auto)</label><input name='warpif' value='" + htmlEscape(cfgWarpIf) + "'>"
+    "<label>VPN interface (empty = auto)</label><input name='vpnif' value='" + htmlEscape(cfgVpnIf) + "'>"
+    "<p>Detected: Warp=" + String(warpIf) + " VPN=" + String(vpnIf) + "</p>"
     "<label>Refresh (sec)</label><input name='refresh' type='number' min='3' value='" + String(cfgRefresh) + "'>"
     "<fieldset><legend>Show on display</legend>"
     "<label><input type='checkbox' name='showts' " + chk(cfgShowTs) + "> Tailscale</label>"
@@ -423,6 +500,10 @@ static void handleRoot() {
     "<label><input type='checkbox' name='showcli' " + chk(cfgShowClients) + "> Clients</label>"
     "<label><input type='checkbox' name='showwarp' " + chk(cfgShowWarp) + "> Warp</label>"
     "<label><input type='checkbox' name='showvpn' " + chk(cfgShowVpn) + "> VPN</label>"
+    "<label><input type='checkbox' name='showcpu' " + chk(cfgShowCpu) + "> CPU load</label>"
+    "<label><input type='checkbox' name='showmem' " + chk(cfgShowMem) + "> Memory</label>"
+    "<label><input type='checkbox' name='showwan' " + chk(cfgShowWan) + "> WAN IP</label>"
+    "<label><input type='checkbox' name='showup' " + chk(cfgShowUptime) + "> Uptime</label>"
     "</fieldset>"
     "<button type='submit'>Save</button>"
     "</form></body></html>";
@@ -454,6 +535,10 @@ static void handleSave() {
   cfgShowClients = server.hasArg("showcli");
   cfgShowWarp = server.hasArg("showwarp");
   cfgShowVpn = server.hasArg("showvpn");
+  cfgShowCpu = server.hasArg("showcpu");
+  cfgShowMem = server.hasArg("showmem");
+  cfgShowWan = server.hasArg("showwan");
+  cfgShowUptime = server.hasArg("showup");
   cfgRefresh = r;
 
   saveConfig();
@@ -470,6 +555,7 @@ static void handleSave() {
 
 static void startServer() {
   server.on("/", handleRoot);
+  server.on("/scan", handleScan);
   server.on("/save", HTTP_POST, handleSave);
   server.begin();
 }

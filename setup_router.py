@@ -4,7 +4,7 @@ import sys
 
 import paramiko
 
-STATUS_TEMPLATE = r'''#!/bin/sh
+STATUS_SCRIPT = r'''#!/bin/sh
 echo "Content-Type: application/json"
 echo ""
 TS_OUT=$(tailscale status 2>/dev/null)
@@ -17,9 +17,8 @@ STEER_FAIL=$(echo "$STEER_JSON" | grep -o '"fail":[0-9]*' | head -1 | cut -d: -f
 [ -z "$STEER_FAIL" ] && STEER_FAIL=0
 CLIENTS=$(cat /tmp/dhcp.leases 2>/dev/null | wc -l)
 
-W_IF=${W_IF:-__WARP__}
-V_IF=${V_IF:-__VPN__}
-# parse query string (wif/vif) to allow override from device
+W_IF=${W_IF:-}
+V_IF=${V_IF:-}
 for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
   key=$(echo "$pair" | cut -d= -f1)
   val=$(echo "$pair" | cut -d= -f2)
@@ -28,6 +27,20 @@ for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
     vif) [ -n "$val" ] && V_IF="$val" ;;
   esac
 done
+if [ -z "$W_IF" ]; then
+  for d in /sys/class/net/*; do
+    n=$(basename "$d")
+    case "$n" in *warp*|*Warp*|*WARP*) W_IF="$n"; break ;; esac
+  done
+fi
+if [ -z "$V_IF" ]; then
+  for d in /sys/class/net/*; do
+    n=$(basename "$d")
+    case "$n" in *vpn*|*Vpn*|*VPN*) V_IF="$n"; break ;; esac
+  done
+fi
+[ -z "$W_IF" ] && W_IF="zmwarp"
+[ -z "$V_IF" ] && V_IF="zm_vpn2"
 
 NOW=$(date +%s)
 W_RX=$(cat /sys/class/net/$W_IF/statistics/rx_bytes 2>/dev/null)
@@ -68,10 +81,18 @@ V_IP=$(ip -4 addr show $V_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cu
 [ -z "$W_IP" ] && W_IP=""
 [ -z "$V_IP" ] && V_IP=""
 
-printf '{"ts_total":%s,"ts_online":%s,"steer_warn":%s,"steer_fail":%s,"clients":%s,"steer_stopped":%s,"warp_up":%s,"warp_rx":%s,"warp_tx":%s,"warp_ip":"%s","vpn_up":%s,"vpn_rx":%s,"vpn_tx":%s,"vpn_ip":"%s"}\n' \
+LOAD=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)
+MEM_TOTAL=$(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}')
+MEM_FREE=$(grep MemAvailable /proc/meminfo 2>/dev/null | awk '{print $2}')
+UPTIME=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+WAN_IP=$(ip -4 addr show 2>/dev/null | grep -o 'inet [0-9.]*' | grep -v '127\.' | head -1 | cut -d' ' -f2)
+IFACES=$(ls /sys/class/net 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+
+printf '{"ts_total":%s,"ts_online":%s,"steer_warn":%s,"steer_fail":%s,"clients":%s,"steer_stopped":%s,"warp_if":"%s","warp_up":%s,"warp_rx":%s,"warp_tx":%s,"warp_ip":"%s","vpn_if":"%s","vpn_up":%s,"vpn_rx":%s,"vpn_tx":%s,"vpn_ip":"%s","load":"%s","mem_total":%s,"mem_free":%s,"uptime":"%s","wan_ip":"%s","ifaces":"%s"}\n' \
   "$TS_TOTAL" "$TS_ONLINE" "$STEER_WARN" "$STEER_FAIL" "$CLIENTS" "$STEER_STOPPED" \
-  "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
-  "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP"
+  "$W_IF" "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
+  "$V_IF" "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP" \
+  "$LOAD" "${MEM_TOTAL:-0}" "${MEM_FREE:-0}" "$UPTIME" "$WAN_IP" "$IFACES"
 '''
 
 ACTION_SCRIPT = r'''#!/bin/sh
@@ -108,10 +129,6 @@ def main():
     router = ask("Router IP", "192.168.1.1")
     user = ask("SSH user", "root")
     password = getpass.getpass("SSH password: ")
-    warp_if = ask("Warp interface", "zmwarp")
-    vpn_if = ask("VPN interface", "zm_vpn2")
-
-    status_script = STATUS_TEMPLATE.replace("__WARP__", warp_if).replace("__VPN__", vpn_if)
 
     print(f"Connecting to {user}@{router} ...")
     client = paramiko.SSHClient()
@@ -119,7 +136,7 @@ def main():
     client.connect(router, username=user, password=password, timeout=15)
 
     sftp = client.open_sftp()
-    for name, content in (("status.sh", status_script), ("action.sh", ACTION_SCRIPT)):
+    for name, content in (("status.sh", STATUS_SCRIPT), ("action.sh", ACTION_SCRIPT)):
         remote = f"/www/cgi-bin/{name}"
         with sftp.open(remote, "w") as f:
             f.write(content)
@@ -132,7 +149,6 @@ def main():
     if err.strip():
         print("chmod warning:", err.strip())
 
-    # verify
     stdin, stdout, stderr = client.exec_command("ls -l /www/cgi-bin/status.sh /www/cgi-bin/action.sh")
     print(stdout.read().decode(errors="replace").strip())
 
@@ -146,4 +162,3 @@ if __name__ == "__main__":
     except Exception as e:
         print("ERROR:", e)
         sys.exit(1)
-PY

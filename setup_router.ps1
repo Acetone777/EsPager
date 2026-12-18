@@ -7,9 +7,7 @@
 
 param(
     [string]$Router = "192.168.1.1",
-    [string]$User = "root",
-    [string]$WarpIf = "zmwarp",
-    [string]$VpnIf = "zm_vpn2"
+    [string]$User = "root"
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,28 +27,22 @@ New-Item -ItemType Directory -Path $tmp | Out-Null
 $statusPath = Join-Path $tmp "status.sh"
 $actionPath = Join-Path $tmp "action.sh"
 
-# ---- embedded status.sh ----
 $statusContent = @'
 #!/bin/sh
 echo "Content-Type: application/json"
 echo ""
-# Tailscale peers
 TS_OUT=$(tailscale status 2>/dev/null)
 TS_TOTAL=$(printf '%s\n' "$TS_OUT" | wc -l)
 TS_ONLINE=$(printf '%s\n' "$TS_OUT" | grep -v "offline" | wc -l)
-# Steer diag
 STEER_JSON=$(steer diag 2>/dev/null)
 STEER_WARN=$(echo "$STEER_JSON" | grep -o '"warn":[0-9]*' | head -1 | cut -d: -f2)
 STEER_FAIL=$(echo "$STEER_JSON" | grep -o '"fail":[0-9]*' | head -1 | cut -d: -f2)
 [ -z "$STEER_WARN" ] && STEER_WARN=0
 [ -z "$STEER_FAIL" ] && STEER_FAIL=0
-# DHCP clients
 CLIENTS=$(cat /tmp/dhcp.leases 2>/dev/null | wc -l)
 
-# Interface names (overridable via env)
-W_IF=${W_IF:-WARP_IF}
-V_IF=${V_IF:-VPN_IF}
-# parse query string (wif/vif) to allow override from device
+W_IF=${W_IF:-}
+V_IF=${V_IF:-}
 for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
   key=$(echo "$pair" | cut -d= -f1)
   val=$(echo "$pair" | cut -d= -f2)
@@ -59,8 +51,21 @@ for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
     vif) [ -n "$val" ] && V_IF="$val" ;;
   esac
 done
+if [ -z "$W_IF" ]; then
+  for d in /sys/class/net/*; do
+    n=$(basename "$d")
+    case "$n" in *warp*|*Warp*|*WARP*) W_IF="$n"; break ;; esac
+  done
+fi
+if [ -z "$V_IF" ]; then
+  for d in /sys/class/net/*; do
+    n=$(basename "$d")
+    case "$n" in *vpn*|*Vpn*|*VPN*) V_IF="$n"; break ;; esac
+  done
+fi
+[ -z "$W_IF" ] && W_IF="zmwarp"
+[ -z "$V_IF" ] && V_IF="zm_vpn2"
 
-# Interface counters
 NOW=$(date +%s)
 W_RX=$(cat /sys/class/net/$W_IF/statistics/rx_bytes 2>/dev/null)
 W_TX=$(cat /sys/class/net/$W_IF/statistics/tx_bytes 2>/dev/null)
@@ -100,17 +105,20 @@ V_IP=$(ip -4 addr show $V_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cu
 [ -z "$W_IP" ] && W_IP=""
 [ -z "$V_IP" ] && V_IP=""
 
-printf '{"ts_total":%s,"ts_online":%s,"steer_warn":%s,"steer_fail":%s,"clients":%s,"steer_stopped":%s,"warp_up":%s,"warp_rx":%s,"warp_tx":%s,"warp_ip":"%s","vpn_up":%s,"vpn_rx":%s,"vpn_tx":%s,"vpn_ip":"%s"}\n' \
+LOAD=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)
+MEM_TOTAL=$(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}')
+MEM_FREE=$(grep MemAvailable /proc/meminfo 2>/dev/null | awk '{print $2}')
+UPTIME=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+WAN_IP=$(ip -4 addr show 2>/dev/null | grep -o 'inet [0-9.]*' | grep -v '127\.' | head -1 | cut -d' ' -f2)
+IFACES=$(ls /sys/class/net 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+
+printf '{"ts_total":%s,"ts_online":%s,"steer_warn":%s,"steer_fail":%s,"clients":%s,"steer_stopped":%s,"warp_if":"%s","warp_up":%s,"warp_rx":%s,"warp_tx":%s,"warp_ip":"%s","vpn_if":"%s","vpn_up":%s,"vpn_rx":%s,"vpn_tx":%s,"vpn_ip":"%s","load":"%s","mem_total":%s,"mem_free":%s,"uptime":"%s","wan_ip":"%s","ifaces":"%s"}\n' \
   "$TS_TOTAL" "$TS_ONLINE" "$STEER_WARN" "$STEER_FAIL" "$CLIENTS" "$STEER_STOPPED" \
-  "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
-  "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP"
+  "$W_IF" "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
+  "$V_IF" "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP" \
+  "$LOAD" "${MEM_TOTAL:-0}" "${MEM_FREE:-0}" "$UPTIME" "$WAN_IP" "$IFACES"
 '@
 
-# patch interface names
-$statusContent = $statusContent -replace "WARP_IF", $WarpIf
-$statusContent = $statusContent -replace "VPN_IF", $VpnIf
-
-# ---- embedded action.sh ----
 $actionContent = @'
 #!/bin/sh
 echo "Content-Type: application/json"
@@ -140,11 +148,11 @@ Set-Content -Path $actionPath -Value $actionContent -Encoding ASCII
 
 $target = "$User@$Router"
 
-Write-Host ("Copying scripts to " + $target + ":/www/cgi-bin/ ...")
+Write-Host "Copying scripts to $target:/www/cgi-bin/ ..."
 scp $statusPath "${target}:/www/cgi-bin/status.sh"
 scp $actionPath "${target}:/www/cgi-bin/action.sh"
 
-Write-Host "Setting permissions and (optionally) interface env..."
+Write-Host "Setting permissions..."
 ssh $target "chmod +x /www/cgi-bin/status.sh /www/cgi-bin/action.sh; ls -l /www/cgi-bin/status.sh /www/cgi-bin/action.sh"
 
 Write-Host "Done. Test: http://$Router/cgi-bin/status.sh"

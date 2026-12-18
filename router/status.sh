@@ -1,7 +1,7 @@
 #!/bin/sh
 echo "Content-Type: application/json"
 echo ""
-# Tailscale peers (one call to reduce delay)
+# Tailscale peers
 TS_OUT=$(tailscale status 2>/dev/null)
 TS_TOTAL=$(printf '%s\n' "$TS_OUT" | wc -l)
 TS_ONLINE=$(printf '%s\n' "$TS_OUT" | grep -v "offline" | wc -l)
@@ -14,10 +14,9 @@ STEER_FAIL=$(echo "$STEER_JSON" | grep -o '"fail":[0-9]*' | head -1 | cut -d: -f
 # DHCP clients
 CLIENTS=$(cat /tmp/dhcp.leases 2>/dev/null | wc -l)
 
-# Interface names (overridable via env or query params wif/vif)
-W_IF=${W_IF:-zmwarp}
-V_IF=${V_IF:-zm_vpn2}
-# parse query string
+# Interface names: env/query override, else auto-detect by name
+W_IF=${W_IF:-}
+V_IF=${V_IF:-}
 for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
   key=$(echo "$pair" | cut -d= -f1)
   val=$(echo "$pair" | cut -d= -f2)
@@ -26,6 +25,21 @@ for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
     vif) [ -n "$val" ] && V_IF="$val" ;;
   esac
 done
+# auto-detect if empty
+if [ -z "$W_IF" ]; then
+  for d in /sys/class/net/*; do
+    n=$(basename "$d")
+    case "$n" in *warp*|*Warp*|*WARP*) W_IF="$n"; break ;; esac
+  done
+fi
+if [ -z "$V_IF" ]; then
+  for d in /sys/class/net/*; do
+    n=$(basename "$d")
+    case "$n" in *vpn*|*Vpn*|*VPN*) V_IF="$n"; break ;; esac
+  done
+fi
+[ -z "$W_IF" ] && W_IF="zmwarp"
+[ -z "$V_IF" ] && V_IF="zm_vpn2"
 
 # Interface counters
 NOW=$(date +%s)
@@ -50,28 +64,35 @@ if [ -f "$PREV" ]; then
     V_TX_SPD=$(awk -v c="$V_TX" -v p="$P_VTX" -v d="$DT" 'BEGIN{printf "%.2f", (c-p)/1048576/d}')
   fi
 fi
-# clamp negatives
 for v in W_RX_SPD W_TX_SPD V_RX_SPD V_TX_SPD; do
   eval "val=\$$v"
   case "$val" in -*) eval "$v=0.0" ;; esac
 done
 echo "$NOW $W_RX $W_TX $V_RX $V_TX" > "$PREV"
 
-# Steer stopped flag (managed by zapret manager)
 if [ -f /etc/zm-steer/stopped ]; then STEER_STOPPED=1; else STEER_STOPPED=0; fi
 
-# up status via carrier
 W_UP=0; V_UP=0
 [ "$(cat /sys/class/net/$W_IF/carrier 2>/dev/null)" = "1" ] && W_UP=1
 [ "$(cat /sys/class/net/$V_IF/carrier 2>/dev/null)" = "1" ] && V_UP=1
 
-# interface IPs
 W_IP=$(ip -4 addr show $W_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cut -d' ' -f2)
 V_IP=$(ip -4 addr show $V_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cut -d' ' -f2)
 [ -z "$W_IP" ] && W_IP=""
 [ -z "$V_IP" ] && V_IP=""
 
-printf '{"ts_total":%s,"ts_online":%s,"steer_warn":%s,"steer_fail":%s,"clients":%s,"steer_stopped":%s,"warp_up":%s,"warp_rx":%s,"warp_tx":%s,"warp_ip":"%s","vpn_up":%s,"vpn_rx":%s,"vpn_tx":%s,"vpn_ip":"%s"}\n' \
+# extra info
+LOAD=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)
+MEM_TOTAL=$(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}')
+MEM_FREE=$(grep MemAvailable /proc/meminfo 2>/dev/null | awk '{print $2}')
+UPTIME=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
+WAN_IP=$(ip -4 addr show 2>/dev/null | grep -o 'inet [0-9.]*' | grep -v '127\.' | head -1 | cut -d' ' -f2)
+
+# interface list (comma separated)
+IFACES=$(ls /sys/class/net 2>/dev/null | tr '\n' ',' | sed 's/,$//')
+
+printf '{\"ts_total\":%s,\"ts_online\":%s,\"steer_warn\":%s,\"steer_fail\":%s,\"clients\":%s,\"steer_stopped\":%s,\"warp_if\":\"%s\",\"warp_up\":%s,\"warp_rx\":%s,\"warp_tx\":%s,\"warp_ip\":\"%s\",\"vpn_if\":\"%s\",\"vpn_up\":%s,\"vpn_rx\":%s,\"vpn_tx\":%s,\"vpn_ip\":\"%s\",\"load\":\"%s\",\"mem_total\":%s,\"mem_free\":%s,\"uptime\":\"%s\",\"wan_ip\":\"%s\",\"ifaces\":\"%s\"}\n' \
   "$TS_TOTAL" "$TS_ONLINE" "$STEER_WARN" "$STEER_FAIL" "$CLIENTS" "$STEER_STOPPED" \
-  "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
-  "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP"
+  "$W_IF" "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
+  "$V_IF" "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP" \
+  "$LOAD" "${MEM_TOTAL:-0}" "${MEM_FREE:-0}" "$UPTIME" "$WAN_IP" "$IFACES"

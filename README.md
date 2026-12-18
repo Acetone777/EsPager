@@ -7,10 +7,10 @@ Small project: an ESP32-S3 SuperMini shows the status of an OpenWrt router on a 
 - Tailscale peers online/total, Steer warn/fail and on/off, DHCP client count.
 - Warp and VPN (zmwarp / zm_vpn2) up/down status, IP and RX/TX speed in MB/s.
 - Menu on 3 buttons: Details, Steer OFF, Steer ON, Reboot, Reset Wi-Fi, Back.
-- AP mode with a web UI for first-time Wi-Fi setup (`http://192.168.4.1`).
+- AP mode with a web UI for first-time Wi-Fi setup (`http://192.168.4.1`), including Wi-Fi network scan.
 - Reset Wi-Fi by holding UP+DOWN for 10 s (or 2 s at boot); only Wi-Fi config is cleared.
 - Settings stored in NVS; survive reboots.
-- Configurable router IP and interface names.
+- Router IP and interface names are auto-detected; optional manual override in the web UI.
 - Single-file Windows tool `setup_router.exe` to install the router CGI scripts over SSH.
 
 ## Hardware
