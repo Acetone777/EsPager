@@ -50,6 +50,15 @@ CLIENTS=$(cat /tmp/dhcp.leases 2>/dev/null | wc -l)
 # Interface names (overridable via env)
 W_IF=${W_IF:-WARP_IF}
 V_IF=${V_IF:-VPN_IF}
+# parse query string (wif/vif) to allow override from device
+for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
+  key=$(echo "$pair" | cut -d= -f1)
+  val=$(echo "$pair" | cut -d= -f2)
+  case "$key" in
+    wif) [ -n "$val" ] && W_IF="$val" ;;
+    vif) [ -n "$val" ] && V_IF="$val" ;;
+  esac
+done
 
 # Interface counters
 NOW=$(date +%s)

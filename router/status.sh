@@ -14,9 +14,18 @@ STEER_FAIL=$(echo "$STEER_JSON" | grep -o '"fail":[0-9]*' | head -1 | cut -d: -f
 # DHCP clients
 CLIENTS=$(cat /tmp/dhcp.leases 2>/dev/null | wc -l)
 
-# Interface names (overridable)
+# Interface names (overridable via env or query params wif/vif)
 W_IF=${W_IF:-zmwarp}
 V_IF=${V_IF:-zm_vpn2}
+# parse query string
+for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
+  key=$(echo "$pair" | cut -d= -f1)
+  val=$(echo "$pair" | cut -d= -f2)
+  case "$key" in
+    wif) [ -n "$val" ] && W_IF="$val" ;;
+    vif) [ -n "$val" ] && V_IF="$val" ;;
+  esac
+done
 
 # Interface counters
 NOW=$(date +%s)

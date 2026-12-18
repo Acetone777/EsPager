@@ -23,38 +23,67 @@ PCF8814 lcd(PIN_SCE, PIN_SCLK, PIN_SDIN, PIN_RST);
 static char cfgSsid[64] = "";
 static char cfgPass[64] = "";
 static char cfgRouter[64] = "192.168.1.1";
+static char cfgWarpIf[32] = "zmwarp";
+static char cfgVpnIf[32] = "zm_vpn2";
+static bool cfgShowTs = true;
+static bool cfgShowSteer = true;
+static bool cfgShowClients = true;
+static bool cfgShowWarp = true;
+static bool cfgShowVpn = true;
+static int  cfgRefresh = 5;
 static bool apMode = false;
 
 static Preferences prefs;
 
 static bool loadConfig() {
-  prefs.begin("wifi", true);
+  prefs.begin("cfg", true);
   String s = prefs.getString("ssid", "");
-  if (s.length() == 0) { prefs.end(); return false; }
-  strncpy(cfgSsid, s.c_str(), sizeof(cfgSsid) - 1); cfgSsid[sizeof(cfgSsid)-1] = 0;
+  strncpy(cfgSsid, s.c_str(), sizeof(cfgSsid)-1); cfgSsid[sizeof(cfgSsid)-1]=0;
   String p = prefs.getString("pass", "");
-  strncpy(cfgPass, p.c_str(), sizeof(cfgPass) - 1); cfgPass[sizeof(cfgPass)-1] = 0;
+  strncpy(cfgPass, p.c_str(), sizeof(cfgPass)-1); cfgPass[sizeof(cfgPass)-1]=0;
   String r = prefs.getString("router", "192.168.1.1");
-  strncpy(cfgRouter, r.c_str(), sizeof(cfgRouter) - 1); cfgRouter[sizeof(cfgRouter)-1] = 0;
+  strncpy(cfgRouter, r.c_str(), sizeof(cfgRouter)-1); cfgRouter[sizeof(cfgRouter)-1]=0;
+  String w = prefs.getString("warpif", "zmwarp");
+  strncpy(cfgWarpIf, w.c_str(), sizeof(cfgWarpIf)-1); cfgWarpIf[sizeof(cfgWarpIf)-1]=0;
+  String v = prefs.getString("vpnif", "zm_vpn2");
+  strncpy(cfgVpnIf, v.c_str(), sizeof(cfgVpnIf)-1); cfgVpnIf[sizeof(cfgVpnIf)-1]=0;
+  cfgShowTs = prefs.getBool("showts", true);
+  cfgShowSteer = prefs.getBool("showsteer", true);
+  cfgShowClients = prefs.getBool("showcli", true);
+  cfgShowWarp = prefs.getBool("showwarp", true);
+  cfgShowVpn = prefs.getBool("showvpn", true);
+  cfgRefresh = prefs.getInt("refresh", 5);
+  if (cfgRefresh < 3) cfgRefresh = 3;
   prefs.end();
-  return true;
+  return (strlen(cfgSsid) > 0);
 }
 
-static void saveConfig(const char* ssid, const char* pass, const char* router) {
-  prefs.begin("wifi", false);
-  prefs.putString("ssid", ssid);
-  prefs.putString("pass", pass);
-  prefs.putString("router", router);
+static void saveConfig() {
+  prefs.begin("cfg", false);
+  prefs.putString("ssid", cfgSsid);
+  prefs.putString("pass", cfgPass);
+  prefs.putString("router", cfgRouter);
+  prefs.putString("warpif", cfgWarpIf);
+  prefs.putString("vpnif", cfgVpnIf);
+  prefs.putBool("showts", cfgShowTs);
+  prefs.putBool("showsteer", cfgShowSteer);
+  prefs.putBool("showcli", cfgShowClients);
+  prefs.putBool("showwarp", cfgShowWarp);
+  prefs.putBool("showvpn", cfgShowVpn);
+  prefs.putInt("refresh", cfgRefresh);
   prefs.end();
 }
 
 static void clearConfig() {
-  prefs.begin("wifi", false);
+  prefs.begin("cfg", false);
   prefs.clear();
   prefs.end();
 }
 
-static String statusUrl() { return String("http://") + cfgRouter + "/cgi-bin/status.sh"; }
+static String statusUrl() {
+  String u = String("http://") + cfgRouter + "/cgi-bin/status.sh?wif=" + String(cfgWarpIf) + "&vif=" + String(cfgVpnIf);
+  return u;
+}
 static String actionUrl() { return String("http://") + cfgRouter + "/cgi-bin/action.sh"; }
 
 // ---------- data ----------
@@ -157,20 +186,31 @@ static void drawMain() {
     return;
   }
 
-  lcd.print("TS:"); lcd.print(tsOnline); lcd.print("/"); lcd.print(tsTotal);
-  lcd.print(" C:"); lcd.println(clients);
+  if (cfgShowTs) {
+    lcd.print("TS:"); lcd.print(tsOnline); lcd.print("/"); lcd.print(tsTotal);
+    if (cfgShowClients) { lcd.print(" C:"); lcd.print(clients); }
+    lcd.println();
+  } else if (cfgShowClients) {
+    lcd.print("Clients:"); lcd.println(clients);
+  }
 
-  lcd.print("Steer "); lcd.print(steerStopped ? "OFF" : "ON");
-  lcd.print(" W"); lcd.print(steerWarn);
-  lcd.print(" F"); lcd.println(steerFail);
+  if (cfgShowSteer) {
+    lcd.print("Steer "); lcd.print(steerStopped ? "OFF" : "ON");
+    lcd.print(" W"); lcd.print(steerWarn);
+    lcd.print(" F"); lcd.println(steerFail);
+  }
 
-  lcd.print("Warp "); lcd.println(warpUp ? "UP" : "DN");
-  lcd.print("R"); lcd.print(warpRx, 2); lcd.print(" T"); lcd.print(warpTx, 2);
-  lcd.println(" MB/s");
+  if (cfgShowWarp) {
+    lcd.print("Warp "); lcd.println(warpUp ? "UP" : "DN");
+    lcd.print("R"); lcd.print(warpRx, 2); lcd.print(" T"); lcd.print(warpTx, 2);
+    lcd.println(" MB/s");
+  }
 
-  lcd.print("VPN "); lcd.println(vpnUp ? "UP" : "DN");
-  lcd.print("R"); lcd.print(vpnRx, 2); lcd.print(" T"); lcd.print(vpnTx, 2);
-  lcd.println(" MB/s");
+  if (cfgShowVpn) {
+    lcd.print("VPN "); lcd.println(vpnUp ? "UP" : "DN");
+    lcd.print("R"); lcd.print(vpnRx, 2); lcd.print(" T"); lcd.print(vpnTx, 2);
+    lcd.println(" MB/s");
+  }
 
   lcd.display();
 }
@@ -189,20 +229,24 @@ static void drawMenu() {
 }
 
 static void drawDetail() {
-  String lines[16];
+  String lines[24];
   int n = 0;
   lines[n++] = "Details";
-  lines[n++] = "TS " + String(tsOnline) + "/" + String(tsTotal);
-  lines[n++] = "Steer " + String(steerStopped ? "OFF" : "ON") + " W" + String(steerWarn) + " F" + String(steerFail);
-  lines[n++] = "Clients " + String(clients);
-  lines[n++] = String("Warp ") + (warpUp ? "UP" : "DN");
-  lines[n++] = String(" ") + warpIp;
-  lines[n++] = String(" R") + String(warpRx, 2) + " MB/s";
-  lines[n++] = String(" T") + String(warpTx, 2) + " MB/s";
-  lines[n++] = String("VPN ") + (vpnUp ? "UP" : "DN");
-  lines[n++] = String(" ") + vpnIp;
-  lines[n++] = String(" R") + String(vpnRx, 2) + " MB/s";
-  lines[n++] = String(" T") + String(vpnTx, 2) + " MB/s";
+  if (cfgShowTs) lines[n++] = "TS " + String(tsOnline) + "/" + String(tsTotal);
+  if (cfgShowSteer) lines[n++] = "Steer " + String(steerStopped ? "OFF" : "ON") + " W" + String(steerWarn) + " F" + String(steerFail);
+  if (cfgShowClients) lines[n++] = "Clients " + String(clients);
+  if (cfgShowWarp) {
+    lines[n++] = String("Warp ") + (warpUp ? "UP" : "DN");
+    lines[n++] = String(" ") + warpIp;
+    lines[n++] = String(" R") + String(warpRx, 2) + " MB/s";
+    lines[n++] = String(" T") + String(warpTx, 2) + " MB/s";
+  }
+  if (cfgShowVpn) {
+    lines[n++] = String("VPN ") + (vpnUp ? "UP" : "DN");
+    lines[n++] = String(" ") + vpnIp;
+    lines[n++] = String(" R") + String(vpnRx, 2) + " MB/s";
+    lines[n++] = String(" T") + String(vpnTx, 2) + " MB/s";
+  }
   lines[n++] = "OK=back";
 
   int maxScroll = n - 8;
@@ -244,7 +288,8 @@ static void drawAP() {
   lcd.println("SSID: ESP32-Setup");
   lcd.println("Pass: 12345678");
   lcd.println("Open:");
-  lcd.println("192.168.4.1");
+  if (apMode && WiFi.getMode() == WIFI_AP) lcd.println(WiFi.softAPIP());
+  else lcd.println(WiFi.localIP());
   lcd.display();
 }
 
@@ -281,9 +326,9 @@ static void fetchStatus(bool redraw) {
       vpnRx = doc["vpn_rx"] | 0.0f;
       vpnTx = doc["vpn_tx"] | 0.0f;
       const char* wip = doc["warp_ip"] | "";
-      strncpy(warpIp, wip, sizeof(warpIp) - 1); warpIp[sizeof(warpIp) - 1] = 0;
+      strncpy(warpIp, wip, sizeof(warpIp) - 1); warpIp[sizeof(warpIp)-1] = 0;
       const char* vip = doc["vpn_ip"] | "";
-      strncpy(vpnIp, vip, sizeof(vpnIp) - 1); vpnIp[sizeof(vpnIp) - 1] = 0;
+      strncpy(vpnIp, vip, sizeof(vpnIp) - 1); vpnIp[sizeof(vpnIp)-1] = 0;
       ok = true;
     } else {
       ok = false;
@@ -298,13 +343,6 @@ static void fetchStatus(bool redraw) {
 }
 
 static void doAction(int which) {
-  lcd.clearDisplay();
-  lcd.setCursor(0, 0);
-  lcd.setTextSize(1);
-  lcd.setTextColor(BLACK);
-  lcd.println("Sending...");
-  lcd.display();
-
   if (which == 3) {
     clearConfig();
     lcd.clearDisplay();
@@ -318,6 +356,13 @@ static void doAction(int which) {
     ESP.restart();
     return;
   }
+
+  lcd.clearDisplay();
+  lcd.setCursor(0, 0);
+  lcd.setTextSize(1);
+  lcd.setTextColor(BLACK);
+  lcd.println("Sending...");
+  lcd.display();
 
   HTTPClient http;
   String cmd = (which == 0) ? "steer_off" : (which == 1 ? "steer_on" : "reboot");
@@ -340,53 +385,101 @@ static void fetchTask(void* pv) {
   for (;;) {
     fetchStatus(false);
     dataDirty = true;
-    vTaskDelay(pdMS_TO_TICKS(5000));
+    vTaskDelay(pdMS_TO_TICKS(cfgRefresh * 1000));
   }
 }
 
-// ---------- web server (AP setup) ----------
+// ---------- web server ----------
 static WebServer server(80);
 
-static const char* SETUP_HTML = R"rawliteral(
-<!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ESP32 Setup</title>
-<style>body{font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px}
-input{width:100%;padding:8px;margin:6px 0;box-sizing:border-box}
-button{padding:10px 16px;margin-top:8px}</style></head>
-<body>
-<h2>ESP32 Wi-Fi Setup</h2>
-<form method="POST" action="/save">
-<label>Wi-Fi SSID</label><input name="ssid" required>
-<label>Password</label><input name="pass" type="password">
-<label>Router IP</label><input name="router" value="192.168.1.1" required>
-<button type="submit">Save &amp; Reboot</button>
-</form>
-</body></html>
-)rawliteral";
+static String htmlEscape(const String& s) {
+  String r = s;
+  r.replace("&", "&amp;");
+  r.replace("<", "&lt;");
+  r.replace(">", "&gt;");
+  r.replace("\"", "&quot;");
+  return r;
+}
 
-static void handleRoot() { server.send(200, "text/html", SETUP_HTML); }
+static String chk(bool v) { return v ? "checked" : ""; }
+
+static void handleRoot() {
+  String ip = apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
+  String page = "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+    "<title>ESP32 Setup</title>"
+    "<style>body{font-family:sans-serif;max-width:520px;margin:20px auto;padding:0 16px}input,select{width:100%;padding:8px;margin:6px 0;box-sizing:border-box}button{padding:10px 16px;margin-top:8px}label{font-weight:bold;margin-top:10px;display:block}fieldset{margin-top:12px}</style></head><body>"
+    "<h2>ESP32 Settings</h2>"
+    "<p>Device IP: " + ip + "</p>"
+    "<form method='POST' action='/save'>"
+    "<label>Wi-Fi SSID</label><input name='ssid' value='" + htmlEscape(cfgSsid) + "' required>"
+    "<label>Password</label><input name='pass' type='password' value='" + htmlEscape(cfgPass) + "'>"
+    "<label>Router IP</label><input name='router' value='" + htmlEscape(cfgRouter) + "' required>"
+    "<label>Warp interface</label><input name='warpif' value='" + htmlEscape(cfgWarpIf) + "'>"
+    "<label>VPN interface</label><input name='vpnif' value='" + htmlEscape(cfgVpnIf) + "'>"
+    "<label>Refresh (sec)</label><input name='refresh' type='number' min='3' value='" + String(cfgRefresh) + "'>"
+    "<fieldset><legend>Show on display</legend>"
+    "<label><input type='checkbox' name='showts' " + chk(cfgShowTs) + "> Tailscale</label>"
+    "<label><input type='checkbox' name='showsteer' " + chk(cfgShowSteer) + "> Steer</label>"
+    "<label><input type='checkbox' name='showcli' " + chk(cfgShowClients) + "> Clients</label>"
+    "<label><input type='checkbox' name='showwarp' " + chk(cfgShowWarp) + "> Warp</label>"
+    "<label><input type='checkbox' name='showvpn' " + chk(cfgShowVpn) + "> VPN</label>"
+    "</fieldset>"
+    "<button type='submit'>Save</button>"
+    "</form></body></html>";
+  server.send(200, "text/html", page);
+}
 
 static void handleSave() {
   String ssid = server.arg("ssid");
   String pass = server.arg("pass");
   String router = server.arg("router");
+  String warpif = server.arg("warpif");
+  String vpnif = server.arg("vpnif");
+  String refresh = server.arg("refresh");
   if (router.length() == 0) router = "192.168.1.1";
-  saveConfig(ssid.c_str(), pass.c_str(), router.c_str());
-  server.send(200, "text/html", "<h2>Saved. Rebooting...</h2>");
-  delay(1000);
-  ESP.restart();
+  if (warpif.length() == 0) warpif = "zmwarp";
+  if (vpnif.length() == 0) vpnif = "zm_vpn2";
+  int r = refresh.toInt();
+  if (r < 3) r = 3;
+
+  bool wifiChanged = (ssid != String(cfgSsid)) || (pass != String(cfgPass)) || (router != String(cfgRouter));
+
+  strncpy(cfgSsid, ssid.c_str(), sizeof(cfgSsid)-1); cfgSsid[sizeof(cfgSsid)-1]=0;
+  strncpy(cfgPass, pass.c_str(), sizeof(cfgPass)-1); cfgPass[sizeof(cfgPass)-1]=0;
+  strncpy(cfgRouter, router.c_str(), sizeof(cfgRouter)-1); cfgRouter[sizeof(cfgRouter)-1]=0;
+  strncpy(cfgWarpIf, warpif.c_str(), sizeof(cfgWarpIf)-1); cfgWarpIf[sizeof(cfgWarpIf)-1]=0;
+  strncpy(cfgVpnIf, vpnif.c_str(), sizeof(cfgVpnIf)-1); cfgVpnIf[sizeof(cfgVpnIf)-1]=0;
+  cfgShowTs = server.hasArg("showts");
+  cfgShowSteer = server.hasArg("showsteer");
+  cfgShowClients = server.hasArg("showcli");
+  cfgShowWarp = server.hasArg("showwarp");
+  cfgShowVpn = server.hasArg("showvpn");
+  cfgRefresh = r;
+
+  saveConfig();
+
+  if (wifiChanged) {
+    server.send(200, "text/html", "<h2>Saved. Rebooting...</h2>");
+    delay(1000);
+    ESP.restart();
+  } else {
+    server.sendHeader("Location", "/");
+    server.send(303);
+  }
+}
+
+static void startServer() {
+  server.on("/", handleRoot);
+  server.on("/save", HTTP_POST, handleSave);
+  server.begin();
 }
 
 static void startAP() {
   apMode = true;
   WiFi.mode(WIFI_AP);
   WiFi.softAP("ESP32-Setup", "12345678");
-  IPAddress ip = WiFi.softAPIP();
-  Serial.print("AP IP: "); Serial.println(ip);
-  server.on("/", handleRoot);
-  server.on("/save", HTTP_POST, handleSave);
-  server.begin();
+  Serial.print("AP IP: "); Serial.println(WiFi.softAPIP());
+  startServer();
 }
 
 void setup() {
@@ -407,7 +500,6 @@ void setup() {
   lcd.println("Booting...");
   lcd.display();
 
-  // boot-time reset: hold both buttons 2s
   if (digitalRead(BTN_UP) == LOW && digitalRead(BTN_DOWN) == LOW) {
     unsigned long s = millis();
     while (digitalRead(BTN_UP) == LOW && digitalRead(BTN_DOWN) == LOW && millis() - s < 2000) delay(10);
@@ -439,6 +531,8 @@ void setup() {
 
   Serial.print("IP: "); Serial.println(WiFi.localIP());
 
+  startServer();
+
   fetchStatus(true);
 
   xTaskCreate(fetchTask, "fetch", 8192, NULL, 1, NULL);
@@ -452,6 +546,8 @@ void loop() {
     delay(10);
     return;
   }
+
+  server.handleClient();
 
   updateButtons();
 

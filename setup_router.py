@@ -19,6 +19,15 @@ CLIENTS=$(cat /tmp/dhcp.leases 2>/dev/null | wc -l)
 
 W_IF=${W_IF:-__WARP__}
 V_IF=${V_IF:-__VPN__}
+# parse query string (wif/vif) to allow override from device
+for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
+  key=$(echo "$pair" | cut -d= -f1)
+  val=$(echo "$pair" | cut -d= -f2)
+  case "$key" in
+    wif) [ -n "$val" ] && W_IF="$val" ;;
+    vif) [ -n "$val" ] && V_IF="$val" ;;
+  esac
+done
 
 NOW=$(date +%s)
 W_RX=$(cat /sys/class/net/$W_IF/statistics/rx_bytes 2>/dev/null)
