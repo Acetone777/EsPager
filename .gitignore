@@ -1,0 +1,7 @@
+.pio/
+build/
+dist/
+__pycache__/
+*.log
+*.pyc
+.env

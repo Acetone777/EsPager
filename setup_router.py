@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+import getpass
+import sys
+
+import paramiko
+
+STATUS_TEMPLATE = r'''#!/bin/sh
+echo "Content-Type: application/json"
+echo ""
+TS_OUT=$(tailscale status 2>/dev/null)
+TS_TOTAL=$(printf '%s\n' "$TS_OUT" | wc -l)
+TS_ONLINE=$(printf '%s\n' "$TS_OUT" | grep -v "offline" | wc -l)
+STEER_JSON=$(steer diag 2>/dev/null)
+STEER_WARN=$(echo "$STEER_JSON" | grep -o '"warn":[0-9]*' | head -1 | cut -d: -f2)
+STEER_FAIL=$(echo "$STEER_JSON" | grep -o '"fail":[0-9]*' | head -1 | cut -d: -f2)
+[ -z "$STEER_WARN" ] && STEER_WARN=0
+[ -z "$STEER_FAIL" ] && STEER_FAIL=0
+CLIENTS=$(cat /tmp/dhcp.leases 2>/dev/null | wc -l)
+
+W_IF=${W_IF:-__WARP__}
+V_IF=${V_IF:-__VPN__}
+
+NOW=$(date +%s)
+W_RX=$(cat /sys/class/net/$W_IF/statistics/rx_bytes 2>/dev/null)
+W_TX=$(cat /sys/class/net/$W_IF/statistics/tx_bytes 2>/dev/null)
+V_RX=$(cat /sys/class/net/$V_IF/statistics/rx_bytes 2>/dev/null)
+V_TX=$(cat /sys/class/net/$V_IF/statistics/tx_bytes 2>/dev/null)
+[ -z "$W_RX" ] && W_RX=0
+[ -z "$W_TX" ] && W_TX=0
+[ -z "$V_RX" ] && V_RX=0
+[ -z "$V_TX" ] && V_TX=0
+
+PREV=/tmp/status_speed.prev
+W_RX_SPD=0; W_TX_SPD=0; V_RX_SPD=0; V_TX_SPD=0
+if [ -f "$PREV" ]; then
+  read P_TS P_WRX P_WTX P_VRX P_VTX < "$PREV"
+  DT=$((NOW - P_TS))
+  if [ "$DT" -gt 0 ]; then
+    W_RX_SPD=$(awk -v c="$W_RX" -v p="$P_WRX" -v d="$DT" 'BEGIN{printf "%.2f", (c-p)/1048576/d}')
+    W_TX_SPD=$(awk -v c="$W_TX" -v p="$P_WTX" -v d="$DT" 'BEGIN{printf "%.2f", (c-p)/1048576/d}')
+    V_RX_SPD=$(awk -v c="$V_RX" -v p="$P_VRX" -v d="$DT" 'BEGIN{printf "%.2f", (c-p)/1048576/d}')
+    V_TX_SPD=$(awk -v c="$V_TX" -v p="$P_VTX" -v d="$DT" 'BEGIN{printf "%.2f", (c-p)/1048576/d}')
+  fi
+fi
+for v in W_RX_SPD W_TX_SPD V_RX_SPD V_TX_SPD; do
+  eval "val=\$$v"
+  case "$val" in -*) eval "$v=0.0" ;; esac
+done
+echo "$NOW $W_RX $W_TX $V_RX $V_TX" > "$PREV"
+
+if [ -f /etc/zm-steer/stopped ]; then STEER_STOPPED=1; else STEER_STOPPED=0; fi
+
+W_UP=0; V_UP=0
+[ "$(cat /sys/class/net/$W_IF/carrier 2>/dev/null)" = "1" ] && W_UP=1
+[ "$(cat /sys/class/net/$V_IF/carrier 2>/dev/null)" = "1" ] && V_UP=1
+
+W_IP=$(ip -4 addr show $W_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cut -d' ' -f2)
+V_IP=$(ip -4 addr show $V_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cut -d' ' -f2)
+[ -z "$W_IP" ] && W_IP=""
+[ -z "$V_IP" ] && V_IP=""
+
+printf '{"ts_total":%s,"ts_online":%s,"steer_warn":%s,"steer_fail":%s,"clients":%s,"steer_stopped":%s,"warp_up":%s,"warp_rx":%s,"warp_tx":%s,"warp_ip":"%s","vpn_up":%s,"vpn_rx":%s,"vpn_tx":%s,"vpn_ip":"%s"}\n' \
+  "$TS_TOTAL" "$TS_ONLINE" "$STEER_WARN" "$STEER_FAIL" "$CLIENTS" "$STEER_STOPPED" \
+  "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
+  "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP"
+'''
+
+ACTION_SCRIPT = r'''#!/bin/sh
+echo "Content-Type: application/json"
+echo ""
+CMD=$(echo "$QUERY_STRING" | tr '&' '\n' | grep '^cmd=' | head -1 | cut -d= -f2)
+case "$CMD" in
+  steer_off)
+    ( /opt/zapret-manager-luci/backend.sh steer_action stop >/tmp/steer_off.log 2>&1 ) &
+    echo '{"ok":true,"msg":"steer stopping"}'
+    ;;
+  steer_on)
+    ( /opt/zapret-manager-luci/backend.sh steer_action apply >/tmp/steer_on.log 2>&1 ) &
+    echo '{"ok":true,"msg":"steer starting"}'
+    ;;
+  reboot)
+    (sleep 2; reboot) &
+    echo '{"ok":true,"msg":"rebooting"}'
+    ;;
+  *)
+    echo '{"ok":false,"msg":"unknown cmd"}'
+    ;;
+esac
+'''
+
+
+def ask(prompt, default=""):
+    val = input(f"{prompt} [{default}]: ").strip()
+    return val if val else default
+
+
+def main():
+    print("=== OpenWrt router setup ===")
+    router = ask("Router IP", "192.168.1.1")
+    user = ask("SSH user", "root")
+    password = getpass.getpass("SSH password: ")
+    warp_if = ask("Warp interface", "zmwarp")
+    vpn_if = ask("VPN interface", "zm_vpn2")
+
+    status_script = STATUS_TEMPLATE.replace("__WARP__", warp_if).replace("__VPN__", vpn_if)
+
+    print(f"Connecting to {user}@{router} ...")
+    client = paramiko.SSHClient()
+    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client.connect(router, username=user, password=password, timeout=15)
+
+    sftp = client.open_sftp()
+    for name, content in (("status.sh", status_script), ("action.sh", ACTION_SCRIPT)):
+        remote = f"/www/cgi-bin/{name}"
+        with sftp.open(remote, "w") as f:
+            f.write(content)
+        print(f"Uploaded {name}")
+    sftp.close()
+
+    stdin, stdout, stderr = client.exec_command("chmod +x /www/cgi-bin/status.sh /www/cgi-bin/action.sh")
+    stdout.read()
+    err = stderr.read().decode(errors="replace")
+    if err.strip():
+        print("chmod warning:", err.strip())
+
+    # verify
+    stdin, stdout, stderr = client.exec_command("ls -l /www/cgi-bin/status.sh /www/cgi-bin/action.sh")
+    print(stdout.read().decode(errors="replace").strip())
+
+    client.close()
+    print("Done. Test: http://%s/cgi-bin/status.sh" % router)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        print("ERROR:", e)
+        sys.exit(1)
+PY

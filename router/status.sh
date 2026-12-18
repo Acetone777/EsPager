@@ -1,0 +1,68 @@
+#!/bin/sh
+echo "Content-Type: application/json"
+echo ""
+# Tailscale peers (one call to reduce delay)
+TS_OUT=$(tailscale status 2>/dev/null)
+TS_TOTAL=$(printf '%s\n' "$TS_OUT" | wc -l)
+TS_ONLINE=$(printf '%s\n' "$TS_OUT" | grep -v "offline" | wc -l)
+# Steer diag
+STEER_JSON=$(steer diag 2>/dev/null)
+STEER_WARN=$(echo "$STEER_JSON" | grep -o '"warn":[0-9]*' | head -1 | cut -d: -f2)
+STEER_FAIL=$(echo "$STEER_JSON" | grep -o '"fail":[0-9]*' | head -1 | cut -d: -f2)
+[ -z "$STEER_WARN" ] && STEER_WARN=0
+[ -z "$STEER_FAIL" ] && STEER_FAIL=0
+# DHCP clients
+CLIENTS=$(cat /tmp/dhcp.leases 2>/dev/null | wc -l)
+
+# Interface names (overridable)
+W_IF=${W_IF:-zmwarp}
+V_IF=${V_IF:-zm_vpn2}
+
+# Interface counters
+NOW=$(date +%s)
+W_RX=$(cat /sys/class/net/$W_IF/statistics/rx_bytes 2>/dev/null)
+W_TX=$(cat /sys/class/net/$W_IF/statistics/tx_bytes 2>/dev/null)
+V_RX=$(cat /sys/class/net/$V_IF/statistics/rx_bytes 2>/dev/null)
+V_TX=$(cat /sys/class/net/$V_IF/statistics/tx_bytes 2>/dev/null)
+[ -z "$W_RX" ] && W_RX=0
+[ -z "$W_TX" ] && W_TX=0
+[ -z "$V_RX" ] && V_RX=0
+[ -z "$V_TX" ] && V_TX=0
+
+PREV=/tmp/status_speed.prev
+W_RX_SPD=0; W_TX_SPD=0; V_RX_SPD=0; V_TX_SPD=0
+if [ -f "$PREV" ]; then
+  read P_TS P_WRX P_WTX P_VRX P_VTX < "$PREV"
+  DT=$((NOW - P_TS))
+  if [ "$DT" -gt 0 ]; then
+    W_RX_SPD=$(awk -v c="$W_RX" -v p="$P_WRX" -v d="$DT" 'BEGIN{printf "%.2f", (c-p)/1048576/d}')
+    W_TX_SPD=$(awk -v c="$W_TX" -v p="$P_WTX" -v d="$DT" 'BEGIN{printf "%.2f", (c-p)/1048576/d}')
+    V_RX_SPD=$(awk -v c="$V_RX" -v p="$P_VRX" -v d="$DT" 'BEGIN{printf "%.2f", (c-p)/1048576/d}')
+    V_TX_SPD=$(awk -v c="$V_TX" -v p="$P_VTX" -v d="$DT" 'BEGIN{printf "%.2f", (c-p)/1048576/d}')
+  fi
+fi
+# clamp negatives
+for v in W_RX_SPD W_TX_SPD V_RX_SPD V_TX_SPD; do
+  eval "val=\$$v"
+  case "$val" in -*) eval "$v=0.0" ;; esac
+done
+echo "$NOW $W_RX $W_TX $V_RX $V_TX" > "$PREV"
+
+# Steer stopped flag (managed by zapret manager)
+if [ -f /etc/zm-steer/stopped ]; then STEER_STOPPED=1; else STEER_STOPPED=0; fi
+
+# up status via carrier
+W_UP=0; V_UP=0
+[ "$(cat /sys/class/net/$W_IF/carrier 2>/dev/null)" = "1" ] && W_UP=1
+[ "$(cat /sys/class/net/$V_IF/carrier 2>/dev/null)" = "1" ] && V_UP=1
+
+# interface IPs
+W_IP=$(ip -4 addr show $W_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cut -d' ' -f2)
+V_IP=$(ip -4 addr show $V_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cut -d' ' -f2)
+[ -z "$W_IP" ] && W_IP=""
+[ -z "$V_IP" ] && V_IP=""
+
+printf '{"ts_total":%s,"ts_online":%s,"steer_warn":%s,"steer_fail":%s,"clients":%s,"steer_stopped":%s,"warp_up":%s,"warp_rx":%s,"warp_tx":%s,"warp_ip":"%s","vpn_up":%s,"vpn_rx":%s,"vpn_tx":%s,"vpn_ip":"%s"}\n' \
+  "$TS_TOTAL" "$TS_ONLINE" "$STEER_WARN" "$STEER_FAIL" "$CLIENTS" "$STEER_STOPPED" \
+  "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
+  "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP"
