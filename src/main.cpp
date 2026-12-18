@@ -276,10 +276,10 @@ static void drawDetail() {
   lines[n++] = String("VPN ") + (vpnUp ? "UP" : "DN") + " " + String(vpnIf);
   lines[n++] = String(" ") + vpnIp;
   lines[n++] = String(" R") + String(vpnRx, 2) + " T" + String(vpnTx, 2) + " MB/s";
-  if (strlen(loadStr) > 0) lines[n++] = String("Load ") + loadStr;
-  if (memTotal > 0) lines[n++] = String("Mem ") + String(memFree) + "/" + String(memTotal);
-  if (strlen(wanIp) > 0) lines[n++] = String("WAN ") + wanIp;
-  if (strlen(uptimeStr) > 0) lines[n++] = String("Up ") + uptimeStr;
+  lines[n++] = String("Load ") + (strlen(loadStr)>0 ? loadStr : "n/a");
+  lines[n++] = String("Mem ") + (memTotal>0 ? (String(memFree)+"/"+String(memTotal)) : "n/a");
+  lines[n++] = String("WAN ") + (strlen(wanIp)>0 ? wanIp : "n/a");
+  lines[n++] = String("Up ") + (strlen(uptimeStr)>0 ? uptimeStr : "n/a");
   lines[n++] = "OK=back";
 
   int maxScroll = n - 8;
