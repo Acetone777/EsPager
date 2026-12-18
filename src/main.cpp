@@ -241,11 +241,11 @@ static void drawMain() {
     lcd.println(" MB/s");
   }
 
-  if (cfgShowCpu) {
-    lcd.print("CPU "); lcd.print(cpuPct); lcd.println("%");
-  }
-  if (cfgShowMem) {
-    lcd.print("Mem "); lcd.print(memPct); lcd.println("%");
+  if (cfgShowCpu || cfgShowMem) {
+    if (cfgShowCpu) { lcd.print("CPU"); lcd.print(cpuPct); lcd.print("%"); }
+    if (cfgShowCpu && cfgShowMem) lcd.print(" ");
+    if (cfgShowMem) { lcd.print("M"); lcd.print(memPct); lcd.print("%"); }
+    lcd.println();
   }
   if (cfgShowWan && strlen(wanIp) > 0) {
     lcd.print("WAN "); lcd.println(wanIp);
