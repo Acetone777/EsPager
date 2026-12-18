@@ -343,7 +343,7 @@ static void fetchStatus(bool redraw) {
   int code = http.GET();
   if (code == 200) {
     String payload = http.getString();
-    StaticJsonDocument<512> doc;
+    StaticJsonDocument<1024> doc;
     DeserializationError err = deserializeJson(doc, payload);
     if (!err) {
       tsTotal = doc["ts_total"] | 0;
