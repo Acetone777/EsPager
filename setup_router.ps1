@@ -1,10 +1,5 @@
 # setup_router.ps1
 # Single-file setup for OpenWrt router monitoring scripts.
-# Usage:
-#   powershell -ExecutionPolicy Bypass -File setup_router.ps1
-#   powershell -ExecutionPolicy Bypass -File setup_router.ps1 -Router 192.168.2.1 -User root
-# Requires: OpenSSH client (ssh, scp) available on Windows.
-
 param(
     [string]$Router = "192.168.1.1",
     [string]$User = "root"
@@ -19,7 +14,6 @@ function Test-Tool($name) {
 }
 
 Test-Tool ssh
-Test-Tool scp
 
 $tmp = Join-Path $env:TEMP "router_setup_$(Get-Random)"
 New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -112,11 +106,9 @@ UPTIME=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
 WAN_IP=$(ip -4 addr show 2>/dev/null | grep -o 'inet [0-9.]*' | grep -v '127\.' | head -1 | cut -d' ' -f2)
 IFACES=$(ls /sys/class/net 2>/dev/null | tr '\n' ',' | sed 's/,$//')
 
-printf '{"ts_total":%s,"ts_online":%s,"steer_warn":%s,"steer_fail":%s,"clients":%s,"steer_stopped":%s,"warp_if":"%s","warp_up":%s,"warp_rx":%s,"warp_tx":%s,"warp_ip":"%s","vpn_if":"%s","vpn_up":%s,"vpn_rx":%s,"vpn_tx":%s,"vpn_ip":"%s","load":"%s","mem_total":%s,"mem_free":%s,"uptime":"%s","wan_ip":"%s","ifaces":"%s"}\n' \
-  "$TS_TOTAL" "$TS_ONLINE" "$STEER_WARN" "$STEER_FAIL" "$CLIENTS" "$STEER_STOPPED" \
-  "$W_IF" "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
-  "$V_IF" "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP" \
-  "$LOAD" "${MEM_TOTAL:-0}" "${MEM_FREE:-0}" "$UPTIME" "$WAN_IP" "$IFACES"
+cat <<EOF
+{"ts_total":$TS_TOTAL,"ts_online":$TS_ONLINE,"steer_warn":$STEER_WARN,"steer_fail":$STEER_FAIL,"clients":$CLIENTS,"steer_stopped":$STEER_STOPPED,"warp_if":"$W_IF","warp_up":$W_UP,"warp_rx":$W_RX_SPD,"warp_tx":$W_TX_SPD,"warp_ip":"$W_IP","vpn_if":"$V_IF","vpn_up":$V_UP,"vpn_rx":$V_RX_SPD,"vpn_tx":$V_TX_SPD,"vpn_ip":"$V_IP","load":"$LOAD","mem_total":${MEM_TOTAL:-0},"mem_free":${MEM_FREE:-0},"uptime":"$UPTIME","wan_ip":"$WAN_IP","ifaces":"$IFACES"}
+EOF
 '@
 
 $actionContent = @'
@@ -149,8 +141,9 @@ Set-Content -Path $actionPath -Value $actionContent -Encoding ASCII
 $target = "$User@$Router"
 
 Write-Host "Copying scripts to $target:/www/cgi-bin/ ..."
-scp $statusPath "${target}:/www/cgi-bin/status.sh"
-scp $actionPath "${target}:/www/cgi-bin/action.sh"
+# use ssh cat since scp may be unavailable
+Get-Content $statusPath -Raw | ssh $target "cat > /www/cgi-bin/status.sh"
+Get-Content $actionPath -Raw | ssh $target "cat > /www/cgi-bin/action.sh"
 
 Write-Host "Setting permissions..."
 ssh $target "chmod +x /www/cgi-bin/status.sh /www/cgi-bin/action.sh; ls -l /www/cgi-bin/status.sh /www/cgi-bin/action.sh"

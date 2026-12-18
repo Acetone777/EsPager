@@ -354,6 +354,7 @@ static void fetchStatus(bool redraw) {
     String payload = http.getString();
     StaticJsonDocument<1024> doc;
     DeserializationError err = deserializeJson(doc, payload);
+    if (err) { Serial.print("JSON err: "); Serial.println(err.c_str()); }
     if (!err) {
       tsTotal = doc["ts_total"] | 0;
       tsOnline = doc["ts_online"] | 0;

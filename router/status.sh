@@ -1,20 +1,16 @@
 #!/bin/sh
 echo "Content-Type: application/json"
 echo ""
-# Tailscale peers
 TS_OUT=$(tailscale status 2>/dev/null)
 TS_TOTAL=$(printf '%s\n' "$TS_OUT" | wc -l)
 TS_ONLINE=$(printf '%s\n' "$TS_OUT" | grep -v "offline" | wc -l)
-# Steer diag
 STEER_JSON=$(steer diag 2>/dev/null)
 STEER_WARN=$(echo "$STEER_JSON" | grep -o '"warn":[0-9]*' | head -1 | cut -d: -f2)
 STEER_FAIL=$(echo "$STEER_JSON" | grep -o '"fail":[0-9]*' | head -1 | cut -d: -f2)
 [ -z "$STEER_WARN" ] && STEER_WARN=0
 [ -z "$STEER_FAIL" ] && STEER_FAIL=0
-# DHCP clients
 CLIENTS=$(cat /tmp/dhcp.leases 2>/dev/null | wc -l)
 
-# Interface names: env/query override, else auto-detect by name
 W_IF=${W_IF:-}
 V_IF=${V_IF:-}
 for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
@@ -25,7 +21,6 @@ for pair in $(echo "$QUERY_STRING" | tr '&' ' '); do
     vif) [ -n "$val" ] && V_IF="$val" ;;
   esac
 done
-# auto-detect if empty
 if [ -z "$W_IF" ]; then
   for d in /sys/class/net/*; do
     n=$(basename "$d")
@@ -41,7 +36,6 @@ fi
 [ -z "$W_IF" ] && W_IF="zmwarp"
 [ -z "$V_IF" ] && V_IF="zm_vpn2"
 
-# Interface counters
 NOW=$(date +%s)
 W_RX=$(cat /sys/class/net/$W_IF/statistics/rx_bytes 2>/dev/null)
 W_TX=$(cat /sys/class/net/$W_IF/statistics/tx_bytes 2>/dev/null)
@@ -81,18 +75,13 @@ V_IP=$(ip -4 addr show $V_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cu
 [ -z "$W_IP" ] && W_IP=""
 [ -z "$V_IP" ] && V_IP=""
 
-# extra info
 LOAD=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)
 MEM_TOTAL=$(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}')
 MEM_FREE=$(grep MemAvailable /proc/meminfo 2>/dev/null | awk '{print $2}')
 UPTIME=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
 WAN_IP=$(ip -4 addr show 2>/dev/null | grep -o 'inet [0-9.]*' | grep -v '127\.' | head -1 | cut -d' ' -f2)
-
-# interface list (comma separated)
 IFACES=$(ls /sys/class/net 2>/dev/null | tr '\n' ',' | sed 's/,$//')
 
-printf '{\"ts_total\":%s,\"ts_online\":%s,\"steer_warn\":%s,\"steer_fail\":%s,\"clients\":%s,\"steer_stopped\":%s,\"warp_if\":\"%s\",\"warp_up\":%s,\"warp_rx\":%s,\"warp_tx\":%s,\"warp_ip\":\"%s\",\"vpn_if\":\"%s\",\"vpn_up\":%s,\"vpn_rx\":%s,\"vpn_tx\":%s,\"vpn_ip\":\"%s\",\"load\":\"%s\",\"mem_total\":%s,\"mem_free\":%s,\"uptime\":\"%s\",\"wan_ip\":\"%s\",\"ifaces\":\"%s\"}\n' \
-  "$TS_TOTAL" "$TS_ONLINE" "$STEER_WARN" "$STEER_FAIL" "$CLIENTS" "$STEER_STOPPED" \
-  "$W_IF" "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
-  "$V_IF" "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP" \
-  "$LOAD" "${MEM_TOTAL:-0}" "${MEM_FREE:-0}" "$UPTIME" "$WAN_IP" "$IFACES"
+cat <<EOF
+{"ts_total":$TS_TOTAL,"ts_online":$TS_ONLINE,"steer_warn":$STEER_WARN,"steer_fail":$STEER_FAIL,"clients":$CLIENTS,"steer_stopped":$STEER_STOPPED,"warp_if":"$W_IF","warp_up":$W_UP,"warp_rx":$W_RX_SPD,"warp_tx":$W_TX_SPD,"warp_ip":"$W_IP","vpn_if":"$V_IF","vpn_up":$V_UP,"vpn_rx":$V_RX_SPD,"vpn_tx":$V_TX_SPD,"vpn_ip":"$V_IP","load":"$LOAD","mem_total":${MEM_TOTAL:-0},"mem_free":${MEM_FREE:-0},"uptime":"$UPTIME","wan_ip":"$WAN_IP","ifaces":"$IFACES"}
+EOF

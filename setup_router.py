@@ -88,11 +88,9 @@ UPTIME=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
 WAN_IP=$(ip -4 addr show 2>/dev/null | grep -o 'inet [0-9.]*' | grep -v '127\.' | head -1 | cut -d' ' -f2)
 IFACES=$(ls /sys/class/net 2>/dev/null | tr '\n' ',' | sed 's/,$//')
 
-printf '{"ts_total":%s,"ts_online":%s,"steer_warn":%s,"steer_fail":%s,"clients":%s,"steer_stopped":%s,"warp_if":"%s","warp_up":%s,"warp_rx":%s,"warp_tx":%s,"warp_ip":"%s","vpn_if":"%s","vpn_up":%s,"vpn_rx":%s,"vpn_tx":%s,"vpn_ip":"%s","load":"%s","mem_total":%s,"mem_free":%s,"uptime":"%s","wan_ip":"%s","ifaces":"%s"}\n' \
-  "$TS_TOTAL" "$TS_ONLINE" "$STEER_WARN" "$STEER_FAIL" "$CLIENTS" "$STEER_STOPPED" \
-  "$W_IF" "$W_UP" "$W_RX_SPD" "$W_TX_SPD" "$W_IP" \
-  "$V_IF" "$V_UP" "$V_RX_SPD" "$V_TX_SPD" "$V_IP" \
-  "$LOAD" "${MEM_TOTAL:-0}" "${MEM_FREE:-0}" "$UPTIME" "$WAN_IP" "$IFACES"
+cat <<EOF
+{"ts_total":$TS_TOTAL,"ts_online":$TS_ONLINE,"steer_warn":$STEER_WARN,"steer_fail":$STEER_FAIL,"clients":$CLIENTS,"steer_stopped":$STEER_STOPPED,"warp_if":"$W_IF","warp_up":$W_UP,"warp_rx":$W_RX_SPD,"warp_tx":$W_TX_SPD,"warp_ip":"$W_IP","vpn_if":"$V_IF","vpn_up":$V_UP,"vpn_rx":$V_RX_SPD,"vpn_tx":$V_TX_SPD,"vpn_ip":"$V_IP","load":"$LOAD","mem_total":${MEM_TOTAL:-0},"mem_free":${MEM_FREE:-0},"uptime":"$UPTIME","wan_ip":"$WAN_IP","ifaces":"$IFACES"}
+EOF
 '''
 
 ACTION_SCRIPT = r'''#!/bin/sh
@@ -135,13 +133,26 @@ def main():
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     client.connect(router, username=user, password=password, timeout=15)
 
-    sftp = client.open_sftp()
+    sftp = None
+    try:
+        sftp = client.open_sftp()
+    except Exception:
+        sftp = None
+
     for name, content in (("status.sh", STATUS_SCRIPT), ("action.sh", ACTION_SCRIPT)):
         remote = f"/www/cgi-bin/{name}"
-        with sftp.open(remote, "w") as f:
-            f.write(content)
+        if sftp:
+            with sftp.open(remote, "w") as f:
+                f.write(content)
+        else:
+            stdin, stdout, stderr = client.exec_command(f"cat > {remote}")
+            stdin.write(content)
+            stdin.close()
+            stdout.read()
         print(f"Uploaded {name}")
-    sftp.close()
+
+    if sftp:
+        sftp.close()
 
     stdin, stdout, stderr = client.exec_command("chmod +x /www/cgi-bin/status.sh /www/cgi-bin/action.sh")
     stdout.read()
