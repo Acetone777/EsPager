@@ -85,6 +85,11 @@ pio run -t upload
   - Reset WiFi — confirm clearing Wi-Fi config.
   - Back — return.
 
+## Windows tools
+
+- `setup_router.exe` — installs the CGI scripts on the router.
+- `remove_router.exe` — removes the CGI scripts from the router.
+
 ## Windows setup tool
 
 Run `setup_router.exe`, enter router IP, SSH user, password and interface names. It uploads and installs the CGI scripts. Source: `setup_router.py`.
