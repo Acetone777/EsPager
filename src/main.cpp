@@ -23,6 +23,8 @@ PCF8814 lcd(PIN_SCE, PIN_SCLK, PIN_SDIN, PIN_RST);
 static char cfgSsid[64] = "";
 static char cfgPass[64] = "";
 static char cfgRouter[64] = "192.168.1.1";
+static char cfgRouterUser[32] = "root";
+static char cfgRouterPass[64] = "";
 static char cfgWarpIf[32] = "";
 static char cfgVpnIf[32] = "";
 static bool cfgShowTs = true;
@@ -48,6 +50,10 @@ static bool loadConfig() {
   strncpy(cfgPass, p.c_str(), sizeof(cfgPass)-1); cfgPass[sizeof(cfgPass)-1]=0;
   String r = prefs.getString("router", "192.168.1.1");
   strncpy(cfgRouter, r.c_str(), sizeof(cfgRouter)-1); cfgRouter[sizeof(cfgRouter)-1]=0;
+  String ru = prefs.getString("ruser", "root");
+  strncpy(cfgRouterUser, ru.c_str(), sizeof(cfgRouterUser)-1); cfgRouterUser[sizeof(cfgRouterUser)-1]=0;
+  String rp = prefs.getString("rpass", "");
+  strncpy(cfgRouterPass, rp.c_str(), sizeof(cfgRouterPass)-1); cfgRouterPass[sizeof(cfgRouterPass)-1]=0;
   String w = prefs.getString("warpif", "");
   strncpy(cfgWarpIf, w.c_str(), sizeof(cfgWarpIf)-1); cfgWarpIf[sizeof(cfgWarpIf)-1]=0;
   String v = prefs.getString("vpnif", "");
@@ -72,6 +78,8 @@ static void saveConfig() {
   prefs.putString("ssid", cfgSsid);
   prefs.putString("pass", cfgPass);
   prefs.putString("router", cfgRouter);
+  prefs.putString("ruser", cfgRouterUser);
+  prefs.putString("rpass", cfgRouterPass);
   prefs.putString("warpif", cfgWarpIf);
   prefs.putString("vpnif", cfgVpnIf);
   prefs.putBool("showts", cfgShowTs);
@@ -340,6 +348,7 @@ static void fetchStatus(bool redraw) {
   if (WiFi.status() != WL_CONNECTED) { ok = false; if (redraw) drawCurrent(); return; }
   HTTPClient http;
   http.begin(statusUrl());
+  if (strlen(cfgRouterUser) > 0) http.setAuthorization(cfgRouterUser, cfgRouterPass);
   int code = http.GET();
   if (code == 200) {
     String payload = http.getString();
@@ -413,6 +422,7 @@ static void doAction(int which) {
   String cmd = (which == 0) ? "steer_off" : (which == 1 ? "steer_on" : "reboot");
   String url = actionUrl() + "?cmd=" + cmd;
   http.begin(url);
+  if (strlen(cfgRouterUser) > 0) http.setAuthorization(cfgRouterUser, cfgRouterPass);
   int code = http.GET();
   http.end();
 
@@ -463,6 +473,13 @@ static String scanOptions() {
   return opts;
 }
 
+static void handleReset() {
+  clearConfig();
+  server.send(200, "text/html", "<h2>Full reset. Rebooting...</h2>");
+  delay(1000);
+  ESP.restart();
+}
+
 static void handleScan() {
   int n = WiFi.scanNetworks();
   scanList = "";
@@ -485,6 +502,8 @@ static void handleRoot() {
     "<label>Wi-Fi SSID</label><input name='ssid' value='" + htmlEscape(cfgSsid) + "' required>"
     "<label>Password</label><input name='pass' type='password' value='" + htmlEscape(cfgPass) + "'>"
     "<label>Router IP</label><input name='router' value='" + htmlEscape(cfgRouter) + "' required>"
+    "<label>Router user</label><input name='ruser' value='" + htmlEscape(cfgRouterUser) + "'>"
+    "<label>Router password</label><input name='rpass' type='password' value='" + htmlEscape(cfgRouterPass) + "'>"
     "<p><a href='/scan'>Scan Wi-Fi networks</a></p>"
     "<label>Wi-Fi network</label><select name='ssid_select' onchange=\"document.getElementsByName('ssid')[0].value=this.value\">"
     "<option value=''>-- choose scanned --</option>" + scanOptions() +
@@ -505,6 +524,9 @@ static void handleRoot() {
     "<label><input type='checkbox' name='showup' " + chk(cfgShowUptime) + "> Uptime</label>"
     "</fieldset>"
     "<button type='submit'>Save</button>"
+    "</form>"
+    "<form method='POST' action='/reset' style='margin-top:16px'>"
+    "<button type='submit' onclick=\"return confirm('Full reset?')\">Full reset</button>"
     "</form></body></html>";
   server.send(200, "text/html", page);
 }
@@ -513,10 +535,13 @@ static void handleSave() {
   String ssid = server.arg("ssid");
   String pass = server.arg("pass");
   String router = server.arg("router");
+  String ruser = server.arg("ruser");
+  String rpass = server.arg("rpass");
   String warpif = server.arg("warpif");
   String vpnif = server.arg("vpnif");
   String refresh = server.arg("refresh");
   if (router.length() == 0) router = "192.168.1.1";
+  if (ruser.length() == 0) ruser = "root";
   if (warpif.length() == 0) warpif = "zmwarp";
   if (vpnif.length() == 0) vpnif = "zm_vpn2";
   int r = refresh.toInt();
@@ -527,6 +552,8 @@ static void handleSave() {
   strncpy(cfgSsid, ssid.c_str(), sizeof(cfgSsid)-1); cfgSsid[sizeof(cfgSsid)-1]=0;
   strncpy(cfgPass, pass.c_str(), sizeof(cfgPass)-1); cfgPass[sizeof(cfgPass)-1]=0;
   strncpy(cfgRouter, router.c_str(), sizeof(cfgRouter)-1); cfgRouter[sizeof(cfgRouter)-1]=0;
+  strncpy(cfgRouterUser, ruser.c_str(), sizeof(cfgRouterUser)-1); cfgRouterUser[sizeof(cfgRouterUser)-1]=0;
+  strncpy(cfgRouterPass, rpass.c_str(), sizeof(cfgRouterPass)-1); cfgRouterPass[sizeof(cfgRouterPass)-1]=0;
   strncpy(cfgWarpIf, warpif.c_str(), sizeof(cfgWarpIf)-1); cfgWarpIf[sizeof(cfgWarpIf)-1]=0;
   strncpy(cfgVpnIf, vpnif.c_str(), sizeof(cfgVpnIf)-1); cfgVpnIf[sizeof(cfgVpnIf)-1]=0;
   cfgShowTs = server.hasArg("showts");
@@ -556,6 +583,7 @@ static void startServer() {
   server.on("/", handleRoot);
   server.on("/scan", handleScan);
   server.on("/save", HTTP_POST, handleSave);
+  server.on("/reset", HTTP_POST, handleReset);
   server.begin();
 }
 
