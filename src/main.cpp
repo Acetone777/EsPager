@@ -251,6 +251,7 @@ static void loadBatBase() {
 }
 
 static float batChgMax = 0;   // highest voltage seen while the charger is on
+static bool batFullLatch = false;  // stays at 100% for a while after a full charge
 static unsigned long batChgMaxAt = 0;  // when that peak was seen
 static int batChgPct = -1;    // percent at the moment charging started
 static unsigned long batChgStart = 0;
@@ -309,13 +310,23 @@ static void readBattery() {
       batChgMax = batVolt;
       batChgMaxAt = millis();
     }
+    if (batVolt >= 4.14f) batFullLatch = true;
     int p = batChgPct + (int)((millis() - batChgStart) / 180000UL);
     batPct = p > 100 ? 100 : p;
+    if (batFullLatch) batPct = 100;
   } else {
-    // 10 mV hysteresis: keeps the shown percent from flickering on ADC noise.
-    if (batPct < 0 || fabsf(batVolt - lastPctV) >= 0.010f) {
-      batPct = pctFromVolt(batVolt);
-      lastPctV = batVolt;
+    // After a full charge the cell voltage sags under load and would read low.
+    // Keep 100% until it has really dropped, then follow the voltage curve.
+    if (batFullLatch) {
+      if (batVolt >= 3.95f) { batPct = 100; lastPctV = batVolt; }
+      else batFullLatch = false;
+    }
+    if (!batFullLatch) {
+      // 10 mV hysteresis: keeps the shown percent from flickering on ADC noise.
+      if (batPct < 0 || fabsf(batVolt - lastPctV) >= 0.010f) {
+        batPct = pctFromVolt(batVolt);
+        lastPctV = batVolt;
+      }
     }
   }
 }
