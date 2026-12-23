@@ -251,6 +251,9 @@ static void loadBatBase() {
 }
 
 static float batChgMax = 0;   // highest voltage seen while the charger is on
+static unsigned long batChgMaxAt = 0;  // when that peak was seen
+static int batChgPct = -1;    // percent at the moment charging started
+static unsigned long batChgStart = 0;
 static void detectCharging() {
   // Voltage only: the CHRG pin can stay low and would latch "charging"
   // after the cable is removed.
@@ -258,6 +261,7 @@ static void detectCharging() {
     if (batBaseV > 0 && batVolt - batBaseV >= 0.06f) {
       batCharging = true;          // voltage jumped up: charger on
       batChgMax = batVolt;
+      batChgMaxAt = millis();
     } else {
       // Track the unloaded voltage while the charger is off.
       if (batBaseV <= 0 || batVolt < batBaseV) batBaseV = batVolt;
@@ -265,8 +269,12 @@ static void detectCharging() {
       if (millis() - batBaseSavedAt >= 300000UL) saveBatBase();
     }
   } else {
-    if (batVolt > batChgMax) batChgMax = batVolt;
-    if (batVolt <= batChgMax - 0.06f) {
+    if (batVolt > batChgMax + 0.005f) { batChgMax = batVolt; batChgMaxAt = millis(); }
+    // Clear on a small drop too, and also if the voltage has not risen for 20 s
+    // (the charger stopped pushing).
+    bool off = (batVolt <= batChgMax - 0.03f) ||
+               (millis() - batChgMaxAt >= 20000UL && batVolt < batChgMax);
+    if (off) {
       batCharging = false;         // voltage dropped: charger off
       batBaseV = batVolt;
     }
@@ -286,16 +294,29 @@ static void readBattery() {
   }
   float mv = v[4] * 2.0f;
   if (mv < 2500 || mv > 4600) { batPct = -1; batVolt = 0; batCharging = false; return; }
+  bool wasCharging = batCharging;
   batVolt = mv / 1000.0f;
   detectCharging();
-  // While charging the charger pushes the cell voltage up by about 0.10 V.
-  // Subtract it for the percentage, so the reading shows the real remaining charge.
-  float pctV = batCharging ? batVolt - 0.10f : batVolt;
-  // 10 mV hysteresis: keeps the shown percent from flickering on ADC noise.
   static float lastPctV = 0;
-  if (batPct < 0 || fabsf(pctV - lastPctV) >= 0.010f) {
-    batPct = pctFromVolt(pctV);
-    lastPctV = pctV;
+  if (batCharging) {
+    // While charging the cell voltage says little about the real charge: the
+    // charger pushes it to 4.0 V and more within minutes. So hold the value
+    // from before charging and add 1% every 3 minutes: the number climbs
+    // slowly and stays close to the truth. After unplugging it is measured.
+    if (!wasCharging || batChgPct < 0) {
+      batChgPct = batPct >= 0 ? batPct : pctFromVolt(batVolt - 0.10f);
+      batChgStart = millis();
+      batChgMax = batVolt;
+      batChgMaxAt = millis();
+    }
+    int p = batChgPct + (int)((millis() - batChgStart) / 180000UL);
+    batPct = p > 100 ? 100 : p;
+  } else {
+    // 10 mV hysteresis: keeps the shown percent from flickering on ADC noise.
+    if (batPct < 0 || fabsf(batVolt - lastPctV) >= 0.010f) {
+      batPct = pctFromVolt(batVolt);
+      lastPctV = batVolt;
+    }
   }
 }
 static float warpRx = 0, warpTx = 0, vpnRx = 0, vpnTx = 0;
@@ -2789,6 +2810,9 @@ void loop() {
     readBattery();
     if (batPct >= 0 && batPct < 5 && !batCharging) lowBatterySleep();
     if ((batPct != oldPct || batCharging != oldChg) && screen == SCR_MAIN) dataDirty = true;
+    if (oldChg != batCharging) {
+      Serial.printf("[BAT] charge state -> %d (volt=%.2f peak=%.2f)\n", batCharging, batVolt, batChgMax);
+    }
     static unsigned long lastBatLog = 0;
     if (batPct != oldPct || millis() - lastBatLog >= 60000) {
       lastBatLog = millis();
