@@ -208,13 +208,13 @@ static float batVolt = 0;
 static bool batCharging = false;
 
 // Li-ion discharge curve for this device under its own load (about 100 mA).
-// Calibrated by the user: 3.65 V = 0% (empty), 4.15 V = 100% (full).
+// Calibrated by the user: 3.65 V = 0% (empty), 4.10 V = 100% (full).
 static const float kBv[] = {3.65f, 3.70f, 3.75f, 3.80f, 3.85f, 3.90f, 3.95f, 4.00f, 4.05f, 4.09f, 4.12f, 4.15f};
 static const int   kBp[] = {   0,      8,     16,    25,    34,    43,    52,    62,    72,    83,    92,   100};
 
 static int pctFromVolt(float v) {
   if (v <= kBv[0]) return 0;
-  if (v >= kBv[11]) return 100;
+  if (v >= 4.10f) return 100;
   for (int i = 1; i < 12; i++) {
     if (v <= kBv[i]) {
       float k = (v - kBv[i - 1]) / (kBv[i] - kBv[i - 1]);
@@ -310,7 +310,7 @@ static void readBattery() {
       batChgMax = batVolt;
       batChgMaxAt = millis();
     }
-    if (batVolt >= 4.14f) batFullLatch = true;
+    if (batVolt >= 4.10f) batFullLatch = true;
     int p = batChgPct + (int)((millis() - batChgStart) / 180000UL);
     batPct = p > 100 ? 100 : p;
     if (batFullLatch) batPct = 100;
