@@ -33,7 +33,7 @@ bool btInUse(void) { return true; }
 }
 
 PCF8814 lcd(PIN_SCE, PIN_SCLK, PIN_SDIN, PIN_RST);
-static HijelHID_BLEKeyboard keyboard("ESP32-Remote");
+static HijelHID_BLEKeyboard keyboard("EsPager");
 
 // ---------- config ----------
 static char cfgSsid[64] = "";
@@ -1051,7 +1051,7 @@ static void drawNotif() {
 static void drawAP() {
   lcd.clearDisplay();
   uiLine(0, "AP режим", true);
-  uiLine(1, "SSID: ESP32-Setup");
+     uiLine(1, "SSID: EsPager_Setup");
   uiLine(2, "Пароль: 12345678");
   uiLine(3, "Откройте:");
   if (apMode && WiFi.getMode() == WIFI_AP) uiLine(4, WiFi.softAPIP().toString());
@@ -2156,9 +2156,9 @@ static void handleNotify() {
 static void handleRoot() {
   String ip = apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
   String page = "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-    "<title>ESP32 Setup</title>"
+    "<title>EsPager Setup</title>"
     "<style>body{font-family:sans-serif;max-width:520px;margin:20px auto;padding:0 16px}input,select{width:100%;padding:8px;margin:6px 0;box-sizing:border-box}button{padding:10px 16px;margin-top:8px}label{font-weight:bold;margin-top:10px;display:block}fieldset{margin-top:12px}</style></head><body>"
-    "<h2>ESP32 Settings</h2>"
+    "<h2>EsPager Settings</h2>"
     "<p>Device IP: " + ip + "</p>"
     "<form method='POST' action='/save'>"
     "<label>Wi-Fi SSID</label><input name='ssid' value='" + htmlEscape(cfgSsid) + "' required>"
@@ -2196,7 +2196,7 @@ static void handleRoot() {
     "</fieldset>"
     "<fieldset><legend>iPhone (Bluetooth)</legend>"
     "<label><input type='checkbox' name='ble' " + chk(cfgBle) + "> Enable BLE HID keyboard</label>"
-    "<p>Pair in iPhone Settings &gt; Bluetooth as \"ESP32-Remote\". Tap Allow to share notifications.</p>"
+    "<p>Pair in iPhone Settings &gt; Bluetooth as \"EsPager\". Tap Allow to share notifications.</p>"
     "</fieldset>"
     "<fieldset><legend>Notifications</legend>"
     "<label><input type='checkbox' name='beep' " + chk(cfgBeep) + "> Beep on new notification (GPIO 12)</label>"
@@ -2639,7 +2639,7 @@ static void ancsInitAdvertisement() {
   bool ok = d.addData(sol, sizeof(sol));
   if (ok) ok = adv->setAdvertisementData(d);
   NimBLEAdvertisementData sr;
-  sr.setName("ESP32-Remote");
+     sr.setName("EsPager");
   adv->setScanResponseData(sr);
   Serial.printf("ANCS adv: %s (%u bytes)\n", ok ? "ok" : "failed", (unsigned)d.getPayload().size());
   adv->start();
@@ -2651,13 +2651,13 @@ static void startBle() {
   keyboard.begin();
   NimBLEDevice::setMTU(247);
   ancsInitAdvertisement();
-  Serial.println("BLE HID started: ESP32-Remote");
+     Serial.println("BLE HID started: EsPager");
 }
 
 static void startAP() {
   apMode = true;
   WiFi.mode(WIFI_AP);
-  WiFi.softAP("ESP32-Setup", "12345678");
+  WiFi.softAP("EsPager_Setup", "12345678");
   Serial.print("AP IP: "); Serial.println(WiFi.softAPIP());
   startServer();
 }
@@ -2717,6 +2717,7 @@ void setup() {
   startBle();
 
   WiFi.mode(WIFI_STA);
+  WiFi.setHostname("EsPager");
   WiFi.setSleep(false); // lower ping/command latency on the local network
   WiFi.begin(cfgSsid, cfgPass);
 

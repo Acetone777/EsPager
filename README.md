@@ -43,7 +43,7 @@ An ESP32-S3 SuperMini with a Nokia 1100 LCD (PCF8814, 96×65) as a small univers
 - After **Полный сброс** the token and chat ID are erased too.
 
 ### iPhone (Bluetooth)
-- The device advertises a BLE HID keyboard named `ESP32-Remote`, plus an ANCS service solicitation so iOS offers to share notifications.
+- The device advertises a BLE HID keyboard named `EsPager`, plus an ANCS service solicitation so iOS offers to share notifications.
 - The iPhone connects to the device as a HID host; over that same link the ESP32 acts as a GATT client and reads iPhone notifications through ANCS.
 - iPhone notifications appear on the screen and in the Notifications list together with LAN/PC notifications. Cyrillic and Latin text are shown as real characters on the Nokia LCD (UTF-8; uppercase and lowercase Cyrillic have separate glyphs; emoji and unsupported symbols are skipped).
 - iPhone battery level is read through the BLE Battery Service (`0x180F`, characteristic `0x2A19`) every 30 s and shown as `iP АКБ 93%` (`--` when the iPhone is not connected).
@@ -125,10 +125,10 @@ If notifications from an app do not arrive:
 
 ## iPhone setup (Bluetooth + ANCS)
 
-1. If the iPhone was paired with an older firmware, remove `ESP32-Remote`: Settings → Bluetooth → `(i)` → Forget This Device. The old pairing has no ANCS permission.
-2. Power on the device. It advertises `ESP32-Remote`.
-3. On the iPhone: Settings → Bluetooth → `ESP32-Remote` → connect/pair.
-4. Tap **Allow** when iOS asks to share system notifications with `ESP32-Remote`. If no prompt appears, open Settings → Bluetooth → `(i)` next to `ESP32-Remote` and enable **Share System Notifications**.
+1. If the iPhone was paired with an older firmware, remove `EsPager`: Settings → Bluetooth → `(i)` → Forget This Device. The old pairing has no ANCS permission.
+2. Power on the device. It advertises `EsPager`.
+3. On the iPhone: Settings → Bluetooth → `EsPager` → connect/pair.
+4. Tap **Allow** when iOS asks to share system notifications with `EsPager`. If no prompt appears, open Settings → Bluetooth → `(i)` next to `EsPager` and enable **Share System Notifications**.
 5. Open or receive a notification on the iPhone. It appears on the device screen for 8 seconds and is stored in the Notifications menu (source is the app name).
 6. Use the device menu: `iP play/pause`, `iP next`, `iP prev`, `iP shutter`, `iP vol-`, `iP mute`.
 7. For the camera: open the Camera app on the iPhone, then press `iP shutter` on the device.
@@ -150,7 +150,7 @@ If ANCS is denied or unavailable (for example a managed iPhone), post notificati
 
 On first boot (or after reset) the device starts an access point:
 
-- SSID: `ESP32-Setup`
+- SSID: `EsPager_Setup`
 - Password: `12345678`
 - Open `http://192.168.4.1`, enter Wi-Fi SSID/password and router IP, press Save.
 
