@@ -5,3 +5,5 @@ __pycache__/
 *.log
 *.pyc
 .env
+esp32_ip.txt
+pc_agent.log

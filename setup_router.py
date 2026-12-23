@@ -81,15 +81,23 @@ V_IP=$(ip -4 addr show $V_IF 2>/dev/null | grep -o 'inet [0-9.]*' | head -1 | cu
 [ -z "$W_IP" ] && W_IP=""
 [ -z "$V_IP" ] && V_IP=""
 
-LOAD=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)
+LOAD=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)
 MEM_TOTAL=$(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}')
 MEM_FREE=$(grep MemAvailable /proc/meminfo 2>/dev/null | awk '{print $2}')
+CORES=$(nproc 2>/dev/null)
+[ -z "$CORES" ] && CORES=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+[ -z "$CORES" ] || [ "$CORES" = "0" ] && CORES=1
+CPU_PCT=$(awk -v l="$LOAD" -v c="$CORES" 'BEGIN{p=l/c*100; if(p>100)p=100; if(p<0)p=0; printf "%.0f", p}')
+MEM_PCT=0
+if [ -n "$MEM_TOTAL" ] && [ "$MEM_TOTAL" -gt 0 ] 2>/dev/null; then
+  MEM_PCT=$(awk -v t="$MEM_TOTAL" -v f="$MEM_FREE" 'BEGIN{printf "%.0f", (t-f)/t*100}')
+fi
 UPTIME=$(cut -d' ' -f1 /proc/uptime 2>/dev/null)
 WAN_IP=$(ip -4 addr show 2>/dev/null | grep -o 'inet [0-9.]*' | grep -v '127\.' | head -1 | cut -d' ' -f2)
 IFACES=$(ls /sys/class/net 2>/dev/null | tr '\n' ',' | sed 's/,$//')
 
 cat <<EOF
-{"ts_total":$TS_TOTAL,"ts_online":$TS_ONLINE,"steer_warn":$STEER_WARN,"steer_fail":$STEER_FAIL,"clients":$CLIENTS,"steer_stopped":$STEER_STOPPED,"warp_if":"$W_IF","warp_up":$W_UP,"warp_rx":$W_RX_SPD,"warp_tx":$W_TX_SPD,"warp_ip":"$W_IP","vpn_if":"$V_IF","vpn_up":$V_UP,"vpn_rx":$V_RX_SPD,"vpn_tx":$V_TX_SPD,"vpn_ip":"$V_IP","load":"$LOAD","mem_total":${MEM_TOTAL:-0},"mem_free":${MEM_FREE:-0},"uptime":"$UPTIME","wan_ip":"$WAN_IP","ifaces":"$IFACES"}
+{"ts_total":$TS_TOTAL,"ts_online":$TS_ONLINE,"steer_warn":$STEER_WARN,"steer_fail":$STEER_FAIL,"clients":$CLIENTS,"steer_stopped":$STEER_STOPPED,"warp_if":"$W_IF","warp_up":$W_UP,"warp_rx":$W_RX_SPD,"warp_tx":$W_TX_SPD,"warp_ip":"$W_IP","vpn_if":"$V_IF","vpn_up":$V_UP,"vpn_rx":$V_RX_SPD,"vpn_tx":$V_TX_SPD,"vpn_ip":"$V_IP","cpu_pct":$CPU_PCT,"mem_pct":$MEM_PCT,"uptime":"$UPTIME","wan_ip":"$WAN_IP","ifaces":"$IFACES"}
 EOF
 '''
 
